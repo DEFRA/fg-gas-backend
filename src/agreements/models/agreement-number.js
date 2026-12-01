@@ -20,14 +20,39 @@ const validateSuffixLength = (suffixLength) => {
   }
 };
 
-export const generateAgreementNumber = ({ prefix, suffixLength = 9 }) => {
+const resolveSuffixBounds = ({ suffixLength, range }) => {
+  const defaultMin = 10 ** (suffixLength - 1);
+  const defaultMax = 10 ** suffixLength - 1;
+
+  if (!range) {
+    return { min: defaultMin, maxExclusive: defaultMax + 1 };
+  }
+
+  const { min, max } = range;
+  if (
+    !Number.isInteger(min) ||
+    !Number.isInteger(max) ||
+    min < defaultMin ||
+    max > defaultMax ||
+    min > max
+  ) {
+    throw new Error(
+      `agreementNumberRange must satisfy ${defaultMin} <= min <= max <= ${defaultMax}`,
+    );
+  }
+
+  return { min, maxExclusive: max + 1 };
+};
+
+export const generateAgreementNumber = ({
+  prefix,
+  suffixLength = 9,
+  range,
+}) => {
   validatePrefix(prefix);
   validateSuffixLength(suffixLength);
-  const min = 10 ** (suffixLength - 1); // 10^8
-  // randomInt excludes the upper bound, so 10^suffixLength still yields an
-  // inclusive maximum suffix of 999...9 and matches the legacy generator.
-  const max = 10 ** suffixLength; // 10^9
-  const suffix = randomInt(min, max);
+  const { min, maxExclusive } = resolveSuffixBounds({ suffixLength, range });
+  const suffix = randomInt(min, maxExclusive);
 
   return `${prefix}${suffix}`;
 };

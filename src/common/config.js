@@ -129,6 +129,9 @@ const schema = Joi.object({
   CALLER_TOKEN_ENFORCE: Joi.boolean().optional(),
   // QA-only /api/test endpoints; must never be enabled in production.
   ENABLE_TEST_ENDPOINTS: Joi.boolean().optional(),
+  LEGACY_MIGRATION_SOURCE_URL: Joi.string().uri().optional(),
+  LEGACY_MIGRATION_TOKEN: Joi.string().allow("").optional(),
+  LEGACY_MIGRATION_CONFIG_VERSION: Joi.string().trim().allow("").optional(),
   // Process-level grant definition cache. Disabled for integration tests.
   GRANT_DEFINITION_CACHE_ENABLED: Joi.boolean().default(true).optional(),
   // `client:sha256hex`, validated by seed-access-token.js so a bad value warns, not stops boot.
@@ -252,6 +255,11 @@ export const config = {
     url: vars.CW_BACKEND_URL,
     token: vars.CW_BACKEND_TOKEN,
     timeoutMs: vars.CW_BACKEND_TIMEOUT_MS,
+  },
+  legacyMigration: {
+    sourceUrl: vars.LEGACY_MIGRATION_SOURCE_URL,
+    token: vars.LEGACY_MIGRATION_TOKEN,
+    configVersion: vars.LEGACY_MIGRATION_CONFIG_VERSION,
   },
   enableTestEndpoints: vars.ENABLE_TEST_ENDPOINTS ?? false,
   grantDefinitionCacheEnabled: vars.GRANT_DEFINITION_CACHE_ENABLED,

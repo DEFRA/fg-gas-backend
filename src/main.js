@@ -9,6 +9,7 @@ import { grantAdmin } from "./grant-admin/index.js";
 import { events } from "./events/index.js";
 import { grants } from "./grants/index.js";
 import { health } from "./health/index.js";
+import { legacyMigration } from "./legacy-migration/index.js";
 import { payments } from "./payments/index.js";
 import { createServer } from "./server.js";
 import { testEndpoints } from "./test-endpoints/index.js";
@@ -27,6 +28,7 @@ await server.register([
   testEndpoints,
   events,
   payments,
+  legacyMigration,
 ]);
 // Configuration messages are processed only after startup, but fail startup
 // explicitly if the Payments plugin stops providing its definition check.

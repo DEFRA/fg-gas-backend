@@ -9,6 +9,21 @@ import { handleClaimPaymentRequested } from "./handlers/handle-claim-payment-req
 import { findStoredVersions } from "./repositories/payment-definition.repository.js";
 import { storePaymentDefinition } from "./use-cases/store-payment-definition.js";
 import { compilePaymentDefinition } from "./use-cases/compile-payment-definition.js";
+import {
+  buildHistoricalAgreementPayment,
+  checkHistoricalAgreementPayment,
+  findClaimIdCounterSequence,
+  importHistoricalAgreementPayment,
+  seedClaimIdCounterMinimum,
+} from "./use-cases/import-historical-agreement-payment.use-case.js";
+
+export {
+  buildHistoricalAgreementPayment,
+  checkHistoricalAgreementPayment,
+  findClaimIdCounterSequence,
+  importHistoricalAgreementPayment,
+  seedClaimIdCounterMinimum,
+};
 
 // Keep identical to the producer-owned type in
 // agreements/events/agreement-payment-requested.event.js without crossing the

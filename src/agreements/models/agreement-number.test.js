@@ -61,4 +61,39 @@ describe("generateAgreementNumber", () => {
       generateAgreementNumber({ prefix: "PMF", suffixLength: 1.5 }),
     ).toThrow("suffixLength must be an integer between 1 and 14");
   });
+
+  it("draws within a configured 9-digit agreementNumberRange (inclusive)", () => {
+    const result = generateAgreementNumber({
+      prefix: "FPTT",
+      range: { min: 500_000_000, max: 599_999_999 },
+    });
+
+    expect(randomInt).toHaveBeenCalledWith(500_000_000, 600_000_000);
+    expect(result).toMatch(/^FPTT5\d{8}$/);
+  });
+
+  it("supports a single-value range where min equals max", () => {
+    const result = generateAgreementNumber({
+      prefix: "FPTT",
+      range: { min: 500_000_000, max: 500_000_000 },
+    });
+
+    expect(result).toBe("FPTT500000000");
+  });
+
+  it("throws when agreementNumberRange is out of bounds or inverted", () => {
+    expect(() =>
+      generateAgreementNumber({
+        prefix: "FPTT",
+        range: { min: 99_999_999, max: 500_000_000 },
+      }),
+    ).toThrow("agreementNumberRange must satisfy");
+
+    expect(() =>
+      generateAgreementNumber({
+        prefix: "FPTT",
+        range: { min: 600_000_000, max: 500_000_000 },
+      }),
+    ).toThrow("agreementNumberRange must satisfy");
+  });
 });

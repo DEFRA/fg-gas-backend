@@ -274,10 +274,29 @@ const endpoint = Joi.object({
 
 const endpoints = Joi.array().items(endpoint).optional().label("Endpoints");
 
+const MIN_AGREEMENT_NUMBER_SUFFIX = 100_000_000;
+const MAX_AGREEMENT_NUMBER_SUFFIX = 999_999_999;
+
+const agreementNumberRange = Joi.object({
+  min: Joi.number()
+    .integer()
+    .min(MIN_AGREEMENT_NUMBER_SUFFIX)
+    .max(MAX_AGREEMENT_NUMBER_SUFFIX)
+    .required(),
+  max: Joi.number()
+    .integer()
+    .min(Joi.ref("min"))
+    .max(MAX_AGREEMENT_NUMBER_SUFFIX)
+    .required(),
+})
+  .optional()
+  .label("AgreementNumberRange");
+
 // configVersion is platform-owned and added after producer validation.
 export const agreementDefinitionSchema = Joi.object({
   code: Joi.string().required(),
   agreementNumberPrefix: Joi.string().required(),
+  agreementNumberRange,
   // Shown in the service navigation on every agreement page. When omitted,
   // the agreements UI falls back to its own configured title.
   serviceTitle: Joi.string().trim().min(1).optional(),

@@ -79,6 +79,7 @@ export const compileAgreementCreation = (
     return Agreement.create({
       agreementNumber: generateAgreementNumber({
         prefix: definition.agreementNumberPrefix,
+        range: definition.agreementNumberRange,
       }),
       code: definition.code,
       clientRef: input.clientRef,

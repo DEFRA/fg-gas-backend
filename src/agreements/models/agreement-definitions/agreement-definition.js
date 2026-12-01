@@ -41,6 +41,7 @@ export class AgreementDefinition {
   generateAgreementNumber() {
     return this.#agreementNumberGenerator({
       prefix: this.#definition.agreementNumberPrefix,
+      range: this.#definition.agreementNumberRange,
     });
   }
 

@@ -86,6 +86,7 @@ const sourceSchema = Joi.alternatives()
 
 export const DuePaymentStatus = {
   PENDING: "pending",
+  DELIVERED: "delivered",
 };
 
 /**

@@ -20,3 +20,31 @@ export const allocateNextSequence = async (counterName, session) => {
 
   return counter.seq;
 };
+
+export const findCounterSequence = async (counterName, session) => {
+  const counter = await db
+    .collection(countersCollection)
+    .findOne({ _id: counterName }, { session });
+
+  return typeof counter?.seq === "number" ? counter.seq : null;
+};
+
+/**
+ * Ensures the named counter is at least `minSequence` without ever moving it
+ * backwards. Safe to rerun idempotently.
+ */
+export const seedCounterMinimum = async (counterName, minSequence, session) => {
+  if (!Number.isSafeInteger(minSequence) || minSequence < 0) {
+    throw new Error("minSequence must be a non-negative safe integer");
+  }
+
+  const counter = await db
+    .collection(countersCollection)
+    .findOneAndUpdate(
+      { _id: counterName },
+      { $max: { seq: minSequence } },
+      { returnDocument: "after", upsert: true, session },
+    );
+
+  return counter.seq;
+};
