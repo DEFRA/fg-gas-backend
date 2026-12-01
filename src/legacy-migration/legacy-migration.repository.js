@@ -1,7 +1,9 @@
+import Boom from "@hapi/boom";
 import { isDeepStrictEqual } from "node:util";
 import {
   agreementsCollection,
   findAgreementByNumber,
+  findAgreementBySourceIdentity,
   insertAgreementVersion,
   insertCurrentAgreement,
   versionsCollection,
@@ -31,10 +33,24 @@ const toComparableVersion = (version) =>
     versionedAt: version.versionedAt,
   });
 
+const hasSourceIdentityCollision = async (currentAgreement, session) => {
+  const bySource = await findAgreementBySourceIdentity(
+    { code: currentAgreement.code, clientRef: currentAgreement.clientRef },
+    session,
+  );
+  return Boolean(
+    bySource && bySource.agreementNumber !== currentAgreement.agreementNumber,
+  );
+};
+
 const checkStoredAgreementState = async (
   { currentAgreement, mappedVersions },
   session,
 ) => {
+  if (await hasSourceIdentityCollision(currentAgreement, session)) {
+    return "conflict";
+  }
+
   const existing = await findAgreementByNumber(
     currentAgreement.agreementNumber,
     session,
@@ -148,7 +164,7 @@ export const applyLegacyMigrationBatch = async ({
     }
 
     if (outcomes.conflicts.length > 0) {
-      throw new Error(
+      throw Boom.conflict(
         `Conflicting target data for: ${outcomes.conflicts.join(", ")}`,
       );
     }
@@ -165,5 +181,31 @@ export const applyLegacyMigrationBatch = async ({
     };
   });
 
-export const countTargetAgreementsByCode = (code) =>
-  db.collection(agreementsCollection).countDocuments({ code });
+export const reconcileMigratedRecords = async (records) => {
+  const agreementNumbers = records.map(
+    (item) => item.currentAgreement.agreementNumber,
+  );
+  const [targetAgreements, targetVersions] = await Promise.all([
+    db
+      .collection(agreementsCollection)
+      .countDocuments({ _id: { $in: agreementNumbers } }),
+    db
+      .collection(versionsCollection)
+      .countDocuments({ agreementNumber: { $in: agreementNumbers } }),
+  ]);
+
+  const expectedVersions = records.reduce(
+    (sum, item) => sum + item.mappedVersions.length,
+    0,
+  );
+
+  return {
+    sourceAgreements: agreementNumbers.length,
+    targetAgreements,
+    sourceVersions: expectedVersions,
+    targetVersions,
+    countsMatch:
+      targetAgreements === agreementNumbers.length &&
+      targetVersions === expectedVersions,
+  };
+};

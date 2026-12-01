@@ -129,7 +129,7 @@ const schema = Joi.object({
   CALLER_TOKEN_ENFORCE: Joi.boolean().optional(),
   // QA-only /api/test endpoints; must never be enabled in production.
   ENABLE_TEST_ENDPOINTS: Joi.boolean().optional(),
-  LEGACY_MIGRATION_SOURCE_URL: Joi.string().uri().optional(),
+  LEGACY_MIGRATION_SOURCE_URL: Joi.string().uri().allow("").optional(),
   LEGACY_MIGRATION_TOKEN: Joi.string().allow("").optional(),
   LEGACY_MIGRATION_CONFIG_VERSION: Joi.string().trim().allow("").optional(),
   // Process-level grant definition cache. Disabled for integration tests.

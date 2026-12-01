@@ -9,8 +9,8 @@ import {
 import { fetchLegacyMigrationSource } from "./legacy-migration-source.js";
 import {
   applyLegacyMigrationBatch,
-  countTargetAgreementsByCode,
   inspectTargetAgreementState,
+  reconcileMigratedRecords,
 } from "./legacy-migration.repository.js";
 import { mapLegacyAgreementRecord } from "./map-legacy-agreement.js";
 
@@ -53,6 +53,17 @@ const buildValidatedPayment = async (paymentSpec) => {
   }
 };
 
+const validateVersionStates = (mappedVersions, agreementDefinition) => {
+  for (const version of mappedVersions) {
+    try {
+      agreementDefinition.resolvePageForState(version.snapshot.state);
+    } catch (error) {
+      return `Version ${version.version}: ${error.message}`;
+    }
+  }
+  return null;
+};
+
 const evaluateSingleRecord = async ({ record, code, agreementDefinition }) => {
   const mapped = mapLegacyAgreementRecord({
     record,
@@ -61,6 +72,15 @@ const evaluateSingleRecord = async ({ record, code, agreementDefinition }) => {
   });
 
   if (mapped.errors.length > 0 || !mapped.currentAgreement) {
+    return { ...mapped, payment: null, targetState: "failed" };
+  }
+
+  const stateError = validateVersionStates(
+    mapped.mappedVersions,
+    agreementDefinition,
+  );
+  if (stateError) {
+    mapped.errors.push(stateError);
     return { ...mapped, payment: null, targetState: "failed" };
   }
 
@@ -94,6 +114,28 @@ const evaluateSingleRecord = async ({ record, code, agreementDefinition }) => {
   return { ...mapped, payment, targetState };
 };
 
+const flagBatchIdentityCollisions = (evaluated) => {
+  const seenNumbers = new Set();
+  const seenSourceKeys = new Set();
+
+  for (const item of evaluated) {
+    if (!item.currentAgreement) {
+      continue;
+    }
+    const { agreementNumber, code, clientRef } = item.currentAgreement;
+    const sourceKey = `${code}|${clientRef}`;
+
+    if (seenNumbers.has(agreementNumber) || seenSourceKeys.has(sourceKey)) {
+      item.errors.push(
+        "Duplicate agreementNumber or (code, clientRef) in batch",
+      );
+      item.targetState = "conflict";
+    }
+    seenNumbers.add(agreementNumber);
+    seenSourceKeys.add(sourceKey);
+  }
+};
+
 const countByState = (evaluated) =>
   evaluated.reduce((acc, item) => {
     const state = item.currentAgreement?.state ?? "unknown";
@@ -119,6 +161,7 @@ const runMigrationPlan = async ({ code, configVersion }) => {
       await evaluateSingleRecord({ record, code, agreementDefinition }),
     );
   }
+  flagBatchIdentityCollisions(evaluated);
 
   const failures = evaluated
     .filter((item) => item.errors.length > 0)
@@ -202,7 +245,7 @@ export const applyLegacyMigration = async (payload) => {
     minClaimCounterSeq: report.claimCounter.requiredMinClaimSeq,
   });
 
-  const targetCountAfterApply = await countTargetAgreementsByCode(payload.code);
+  const reconciliation = await reconcileMigratedRecords(evaluated);
 
   return {
     valid: true,
@@ -215,10 +258,6 @@ export const applyLegacyMigration = async (payload) => {
     inserted: applied.inserted,
     skipped: applied.skipped,
     seededCounterSeq: applied.seededCounterSeq,
-    reconciliation: {
-      sourceAgreements: report.agreements,
-      targetAgreements: targetCountAfterApply,
-      countsMatch: targetCountAfterApply >= report.agreements,
-    },
+    reconciliation,
   };
 };

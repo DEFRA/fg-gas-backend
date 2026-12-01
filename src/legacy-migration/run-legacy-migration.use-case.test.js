@@ -8,8 +8,8 @@ import {
 import { fetchLegacyMigrationSource } from "./legacy-migration-source.js";
 import {
   applyLegacyMigrationBatch,
-  countTargetAgreementsByCode,
   inspectTargetAgreementState,
+  reconcileMigratedRecords,
 } from "./legacy-migration.repository.js";
 import {
   applyLegacyMigration,
@@ -157,7 +157,13 @@ describe("run-legacy-migration use cases", () => {
       skipped: 0,
       seededCounterSeq: 42,
     });
-    vi.mocked(countTargetAgreementsByCode).mockResolvedValue(1);
+    vi.mocked(reconcileMigratedRecords).mockResolvedValue({
+      sourceAgreements: 1,
+      targetAgreements: 1,
+      sourceVersions: 1,
+      targetVersions: 1,
+      countsMatch: true,
+    });
 
     const result = await applyLegacyMigration({
       code: "frps-private-beta",
@@ -179,6 +185,8 @@ describe("run-legacy-migration use cases", () => {
       reconciliation: {
         sourceAgreements: 1,
         targetAgreements: 1,
+        sourceVersions: 1,
+        targetVersions: 1,
         countsMatch: true,
       },
     });

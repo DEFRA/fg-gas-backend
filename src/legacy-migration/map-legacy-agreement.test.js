@@ -38,7 +38,7 @@ const createLegacyAcceptedVersion = (overrides = {}) => ({
         sheetId: "AA1234",
         parcelId: "1001",
         area: {
-          quantity: { toString: () => "10.5" },
+          quantity: { _bsontype: "Decimal128", toString: () => "10.5" },
           unit: "ha",
         },
         actions: [
@@ -46,7 +46,7 @@ const createLegacyAcceptedVersion = (overrides = {}) => ({
             code: "CMOR1",
             durationYears: 3,
             appliedFor: {
-              quantity: { toString: () => "8.25" },
+              quantity: { _bsontype: "Decimal128", toString: () => "8.25" },
               unit: "ha",
             },
           },
@@ -151,7 +151,7 @@ describe("mapLegacyAgreementRecord", () => {
     expect(result.maxClaimSeq).toBe(42);
   });
 
-  it.each(["offered", "withdrawn", "cancelled", "terminated"])(
+  it.each(["offered", "withdrawn", "cancelled"])(
     "maps a %s agreement without requiring invoices",
     (status) => {
       const result = mapLegacyAgreementRecord({
@@ -181,6 +181,89 @@ describe("mapLegacyAgreementRecord", () => {
     },
   );
 
+  it("preserves acceptedAt, historical Payment, action duration, and plain numeric application quantities on terminated agreements", () => {
+    const terminated = createLegacyAcceptedVersion({
+      status: "terminated",
+      originalInvoiceNumber: "R00000042-V001QX",
+      application: {
+        parcel: [
+          {
+            sheetId: "AA1234",
+            parcelId: "1001",
+            area: {
+              quantity: { _bsontype: "Decimal128", toString: () => "10.5" },
+              unit: "ha",
+            },
+            actions: [
+              {
+                code: "CMOR1",
+                durationYears: 3,
+                appliedFor: {
+                  quantity: { $numberDecimal: "8.25" },
+                  unit: "ha",
+                },
+              },
+            ],
+          },
+        ],
+      },
+      payment: {
+        ...createLegacyAcceptedVersion().payment,
+        parcelItems: {
+          1: {
+            code: "CMOR1",
+            description: "Assess moorland",
+            version: 1,
+            sheetId: "AA1234",
+            parcelId: "1001",
+            quantity: { _bsontype: "Decimal128", toString: () => "8.25" },
+            unit: "ha",
+            rateInPence: 1000,
+            annualPaymentPence: 8000,
+          },
+        },
+      },
+    });
+
+    const result = mapLegacyAgreementRecord({
+      code: "frps-private-beta",
+      configVersion: "1.0.0",
+      record: {
+        agreement: {
+          agreementNumber: "FPTT900000009",
+          clientRef: "ref-fptt-900000009",
+        },
+        grant: { code: "frps-private-beta", claimId: "R00000042" },
+        versions: [terminated],
+        invoices: [
+          {
+            agreementNumber: "FPTT900000009",
+            claimId: "R00000042",
+            invoiceNumber: "R00000042-V001QX",
+          },
+        ],
+      },
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.currentAgreement.state).toBe("terminated");
+    expect(result.currentAgreement.acceptedAt).toBe("2025-03-02T10:00:00.000Z");
+    expect(result.currentAgreement.application.parcel[0].area.quantity).toBe(
+      10.5,
+    );
+    expect(
+      result.currentAgreement.application.parcel[0].actions[0].appliedFor
+        .quantity,
+    ).toBe(8.25);
+    expect(result.currentAgreement.actions[0].durationYears).toBe(3);
+    expect(result.currentAgreement.actions[0].totalAmountPence).toBe(24000);
+    expect(result.paymentSpec).toMatchObject({
+      paymentHubClaimId: "R00000042",
+      invoiceNumber: "R00000042-V001QX",
+      originalInvoiceNumber: "R00000042-V001QX",
+    });
+  });
+
   it("reports an error when an accepted agreement has no legacy invoice", () => {
     const result = mapLegacyAgreementRecord({
       code: "frps-private-beta",
@@ -197,7 +280,7 @@ describe("mapLegacyAgreementRecord", () => {
     });
 
     expect(result.errors).toContain(
-      "Accepted agreement is missing legacy invoice record",
+      "Finalised agreement is missing legacy invoice record",
     );
   });
 

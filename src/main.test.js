@@ -26,6 +26,9 @@ describe("main", () => {
     vi.doMock("./payments/index.js", () => ({
       payments: { name: "payments" },
     }));
+    vi.doMock("./legacy-migration/index.js", () => ({
+      legacyMigration: { name: "legacy-migration" },
+    }));
     vi.doMock("./test-endpoints/index.js", () => ({
       testEndpoints: { name: "test-endpoints" },
     }));
@@ -60,6 +63,7 @@ describe("main", () => {
     const { grantAdmin } = await import("./grant-admin/index.js");
     const { events } = await import("./events/index.js");
     const { payments } = await import("./payments/index.js");
+    const { legacyMigration } = await import("./legacy-migration/index.js");
     const { testEndpoints } = await import("./test-endpoints/index.js");
     const { assertDefinitionCheckRegistered } =
       await import("./common/config-broker/definition-checks.js");
@@ -73,6 +77,7 @@ describe("main", () => {
       testEndpoints,
       events,
       payments,
+      legacyMigration,
     ]);
     expect(assertDefinitionCheckRegistered).toHaveBeenCalledWith("payment");
     expect(

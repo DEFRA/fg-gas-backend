@@ -29,9 +29,11 @@ const toDeliveredDuePayment = (
 ) => ({
   ...duePayment,
   status: DuePaymentStatus.DELIVERED,
-  correlationId: deterministicUuid(
-    `historical-due-payment:${agreementNumber}:v${version}:${index}:${duePayment.dueDate}`,
-  ),
+  correlationId:
+    duePayment.correlationId ??
+    deterministicUuid(
+      `historical-due-payment:${agreementNumber}:v${version}:${index}:${duePayment.dueDate}`,
+    ),
 });
 
 const toComparablePayment = (payment) => ({

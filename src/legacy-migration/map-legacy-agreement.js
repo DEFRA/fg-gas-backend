@@ -3,8 +3,9 @@ import { Agreement } from "../agreements/models/agreement.js";
 import { agreementValueSchema } from "../agreements/schemas/agreement-value.schema.js";
 
 const CLAIM_ID_PATTERN = /^R(\d{8})$/;
-const INVOICE_NUMBER_PATTERN = /^(R\d{8})-V(\d{3})QX$/;
+const INVOICE_NUMBER_PATTERN = /^(R\d{8})-V(\d{3})Q([X1-4])$/;
 const ISO_DATE_PREFIX_PATTERN = /^(\d{4}-\d{2}-\d{2})/;
+const FINALIZED_STATES = new Set(["accepted", "terminated"]);
 const ADDRESS_FIELDS = [
   "line1",
   "line2",
@@ -21,12 +22,52 @@ const omitUndefined = (obj) =>
     Object.entries(obj).filter(([, value]) => value !== undefined),
   );
 
+const isNonEmptyString = (value) =>
+  typeof value === "string" && value.trim().length > 0;
+
 const toFiniteNumber = (raw) => {
   if (raw === null || raw === undefined) {
     return undefined;
   }
   const parsed = typeof raw === "number" ? raw : Number(raw.toString());
   return Number.isFinite(parsed) ? parsed : undefined;
+};
+
+const normaliseBsonScalar = (value) => {
+  if (value instanceof Date) {
+    return { matched: true, value: value.toISOString() };
+  }
+  if (
+    value._bsontype === "Decimal128" ||
+    typeof value.$numberDecimal === "string"
+  ) {
+    return {
+      matched: true,
+      value: Number(value.$numberDecimal ?? value.toString()),
+    };
+  }
+  if (value._bsontype === "ObjectId") {
+    return { matched: true, value: value.toString() };
+  }
+  return { matched: false };
+};
+
+const normaliseBsonValue = (value) => {
+  if (value === null || value === undefined || typeof value !== "object") {
+    return value;
+  }
+  const scalar = normaliseBsonScalar(value);
+  if (scalar.matched) {
+    return scalar.value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(normaliseBsonValue);
+  }
+  const entries =
+    value instanceof Map ? Array.from(value.entries()) : Object.entries(value);
+  return Object.fromEntries(
+    entries.map(([k, v]) => [k, normaliseBsonValue(v)]),
+  );
 };
 
 const toIsoTimestamp = (value) => {
@@ -145,17 +186,36 @@ const amountFields = (annualRaw, durationRaw) => {
   });
 };
 
-const buildActionFromParcelItem = (id, item) =>
-  omitUndefined({
+const indexApplicationActionDurations = (version) => {
+  const map = new Map();
+  for (const parcel of version.application?.parcel ?? []) {
+    const parcelRef = `${parcel.sheetId}-${parcel.parcelId}`;
+    for (const action of parcel.actions ?? []) {
+      const dur = toFiniteNumber(action.durationYears);
+      if (dur !== undefined) {
+        map.set(`${parcelRef}|${action.code}`, dur);
+      }
+    }
+  }
+  return map;
+};
+
+const buildActionFromParcelItem = (id, item, durationByKey) => {
+  const parcelRef = `${item.sheetId}-${item.parcelId}`;
+  const duration =
+    item.durationYears ?? durationByKey.get(`${parcelRef}|${item.code}`);
+
+  return omitUndefined({
     id,
     code: item.code,
     description: item.description || undefined,
     version: item.version !== undefined ? String(item.version) : undefined,
-    parcel: `${item.sheetId}-${item.parcelId}`,
+    parcel: parcelRef,
     ratePence: item.rateInPence,
     ...quantityFields(item.quantity, item.unit),
-    ...amountFields(item.annualPaymentPence, item.durationYears),
+    ...amountFields(item.annualPaymentPence, duration),
   });
+};
 
 const buildActionFromAgreementItem = (id, item) =>
   omitUndefined({
@@ -170,6 +230,7 @@ const mapParcelAction = (id, parcelRef, action) =>
   omitUndefined({
     id,
     code: action.code,
+    version: action.version !== undefined ? String(action.version) : undefined,
     parcel: parcelRef,
     durationYears: toFiniteNumber(action.durationYears),
     ...quantityFields(action.appliedFor?.quantity, action.appliedFor?.unit),
@@ -203,6 +264,7 @@ const mapActionsAndKeyIndex = (version) => {
     };
   }
 
+  const durationByKey = indexApplicationActionDurations(version);
   const actions = [];
   const parcelKeyToActionId = new Map();
   const agreementKeyToActionId = new Map();
@@ -211,7 +273,7 @@ const mapActionsAndKeyIndex = (version) => {
   for (const [key, item] of parcelEntries) {
     const id = `action:${seq++}`;
     parcelKeyToActionId.set(String(key), id);
-    actions.push(buildActionFromParcelItem(id, item));
+    actions.push(buildActionFromParcelItem(id, item, durationByKey));
   }
 
   for (const [key, item] of agreementEntries) {
@@ -251,25 +313,30 @@ const mapPaymentSchedule = (
 
   return omitUndefined({
     frequency: payment.frequency || undefined,
-    instalments: payment.payments.map((inst, index) => ({
-      id: `instalment:${index + 1}`,
-      dueDate: toIsoDateOnly(inst.paymentDate),
-      totalAmountPence: inst.totalPaymentPence,
-      lineItems: (inst.lineItems ?? []).map((line) =>
-        mapScheduleLineItem(line, parcelKeyToActionId, agreementKeyToActionId),
-      ),
-    })),
+    instalments: payment.payments.map((inst, index) =>
+      omitUndefined({
+        id: `instalment:${index + 1}`,
+        dueDate: toIsoDateOnly(inst.paymentDate),
+        totalAmountPence: inst.totalPaymentPence,
+        correlationId: inst.correlationId || undefined,
+        lineItems: (inst.lineItems ?? []).map((line) =>
+          mapScheduleLineItem(
+            line,
+            parcelKeyToActionId,
+            agreementKeyToActionId,
+          ),
+        ),
+      }),
+    ),
   });
 };
 
 const normaliseApplicationPayload = (version) =>
-  JSON.parse(
-    JSON.stringify({
-      ...(version.application ?? {}),
-      scheme: version.scheme,
-      applicant: version.applicant,
-    }),
-  );
+  normaliseBsonValue({
+    ...(version.application ?? {}),
+    scheme: version.scheme,
+    applicant: version.applicant,
+  });
 
 const extractPaymentSummary = (payment) =>
   omitUndefined({
@@ -301,9 +368,13 @@ const buildAgreementValues = (version) => {
   });
 };
 
-const extractAcceptedInvoiceSpec = ({
+const resolveInvoiceClaimId = ({ invoice, rawFinalizedVersion, grant }) =>
+  invoice.claimId ?? rawFinalizedVersion?.claimId ?? grant.claimId;
+
+const extractFinalizedInvoiceSpec = ({
   agreementNumber,
-  acceptedVersion,
+  finalizedVersion,
+  rawFinalizedVersion,
   grant,
   invoice,
 }) => {
@@ -315,48 +386,66 @@ const extractAcceptedInvoiceSpec = ({
     };
   }
 
-  const paymentHubClaimId = invoice.claimId ?? grant.claimId;
-  if (parseClaimSequence(paymentHubClaimId) === null) {
+  const paymentHubClaimId = resolveInvoiceClaimId({
+    invoice,
+    rawFinalizedVersion,
+    grant,
+  });
+  if (
+    parseClaimSequence(paymentHubClaimId) === null ||
+    parsed.claimId !== paymentHubClaimId
+  ) {
     return {
       paymentSpec: null,
-      errors: [`Invalid legacy claimId on ${agreementNumber}`],
+      errors: [`Invalid or mismatched legacy claimId on ${agreementNumber}`],
     };
   }
 
   return {
     paymentSpec: {
-      agreement: acceptedVersion,
+      agreement: finalizedVersion,
       paymentHubClaimId,
       invoiceNumber: invoice.invoiceNumber,
-      originalInvoiceNumber: "",
+      originalInvoiceNumber: rawFinalizedVersion?.originalInvoiceNumber ?? "",
       paymentRequestNumber: parsed.paymentRequestNumber,
-      correlationId: invoice.correlationId ?? acceptedVersion.correlationId,
+      correlationId: invoice.correlationId ?? finalizedVersion.correlationId,
       createdAt:
-        toIsoTimestamp(invoice.createdAt) ?? acceptedVersion.acceptedAt,
+        toIsoTimestamp(invoice.createdAt) ?? finalizedVersion.acceptedAt,
     },
     errors: [],
   };
 };
 
-const resolvePaymentSpec = ({ agreement, grant, versions, invoices }) => {
-  const acceptedVersion = [...versions]
-    .reverse()
-    .find((v) => v.state === "accepted");
+const resolvePaymentSpec = ({
+  agreement,
+  grant,
+  versions,
+  rawVersions,
+  invoices,
+}) => {
+  let finalizedIndex = -1;
+  for (let i = versions.length - 1; i >= 0; i--) {
+    if (FINALIZED_STATES.has(versions[i].state)) {
+      finalizedIndex = i;
+      break;
+    }
+  }
 
-  if (!acceptedVersion) {
+  if (finalizedIndex === -1) {
     return { paymentSpec: null, errors: [] };
   }
 
   if (!Array.isArray(invoices) || invoices.length === 0) {
     return {
       paymentSpec: null,
-      errors: ["Accepted agreement is missing legacy invoice record"],
+      errors: ["Finalised agreement is missing legacy invoice record"],
     };
   }
 
-  return extractAcceptedInvoiceSpec({
+  return extractFinalizedInvoiceSpec({
     agreementNumber: agreement.agreementNumber,
-    acceptedVersion,
+    finalizedVersion: versions[finalizedIndex],
+    rawFinalizedVersion: rawVersions[finalizedIndex],
     grant,
     invoice: invoices[invoices.length - 1],
   });
@@ -375,6 +464,22 @@ const collectMaxClaimSeq = ({ grant, versions, invoices }) => {
   }, 0);
 };
 
+const hasRequiredIdentifiers = (ids) =>
+  ["sbi", "frn", "crn"].every((field) => isNonEmptyString(ids?.[field]));
+
+const validateRequiredVersionIdentity = (rawVersion, agreement, index) => {
+  if (!isNonEmptyString(rawVersion.clientRef ?? agreement.clientRef)) {
+    return `Version ${index + 1}: missing clientRef`;
+  }
+  if (!isNonEmptyString(rawVersion.correlationId)) {
+    return `Version ${index + 1}: missing correlationId`;
+  }
+  if (!hasRequiredIdentifiers(rawVersion.identifiers)) {
+    return `Version ${index + 1}: missing required identifiers (sbi, frn, crn)`;
+  }
+  return null;
+};
+
 const resolveAcceptedAt = ({
   runningAcceptedAt,
   state,
@@ -382,7 +487,7 @@ const resolveAcceptedAt = ({
   updatedAt,
 }) =>
   runningAcceptedAt ??
-  (state === "accepted"
+  (FINALIZED_STATES.has(state)
     ? (toIsoTimestamp(rawVersion.signatureDate) ?? updatedAt)
     : undefined);
 
@@ -394,11 +499,19 @@ const mapSingleVersion = ({
   configVersion,
   runningAcceptedAt,
 }) => {
+  const identityError = validateRequiredVersionIdentity(
+    rawVersion,
+    agreement,
+    index,
+  );
+  if (identityError) {
+    return { error: identityError };
+  }
+
   const { error, value: validatedValues } = agreementValueSchema.validate(
     buildAgreementValues(rawVersion),
     { abortEarly: false, allowUnknown: false, convert: false },
   );
-
   if (error) {
     return {
       error: `Version ${index + 1}: ${error.details.map((d) => d.message).join("; ")}`,
@@ -488,6 +601,7 @@ export const mapLegacyAgreementRecord = ({ record, code, configVersion }) => {
     agreement,
     grant,
     versions: mappedAgreements,
+    rawVersions: versions,
     invoices,
   });
   errors.push(...paymentResult.errors);
