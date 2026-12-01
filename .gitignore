@@ -20,3 +20,8 @@ test/contract/CONTRACT_TESTS_NEEDED.md
 pact/
 docs/AGREEMENT_SERVICE_INTEGRATION_ARCHITECTURE.md
 .scratch
+
+# Key files
+*.pem
+*.key
+*.pfx
