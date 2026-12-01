@@ -114,7 +114,6 @@ describe("readApplicationEventsUseCase", () => {
       status: "DEAD_LETTER",
       statusLabel: "Dead letter",
       statusRole: "error",
-      statusRetrying: false,
       createdAt: "2026-10-09T10:00:00.000Z",
       latency: null,
       latencyTitle: "Received to completed",

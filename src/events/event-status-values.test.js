@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TERMINAL_STATUSES } from "./event-history.js";
 import {
   eventStatusValues,
   outboxStatusValues,
@@ -24,7 +25,7 @@ describe("eventStatusValues", () => {
     ["inbox", eventStatusValues, InboxStatus],
   ])("holds every status an %s row can take", (_, values, statuses) => {
     expect(values.map(({ value }) => value).sort()).toEqual(
-      Object.values(statuses).sort(),
+      [...new Set([...Object.values(statuses), ...TERMINAL_STATUSES])].sort(),
     );
   });
 });

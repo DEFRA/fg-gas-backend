@@ -1,13 +1,14 @@
 import Boom from "@hapi/boom";
 import { constants } from "node:http2";
+import { appendEdit, editedEntry } from "./event-history.js";
 import { REDRIVABLE_STATUSES } from "./event-redrive.js";
 import { jsonKindOf } from "./plain-json.js";
 
 // Long enough for a sentence, short enough that nobody pastes a payload in.
 export const EDIT_NOTE_MAX = 500;
 
-// Measured pretty-printed, as the admin shows it. The row keeps two copies of
-// the payload once edited, and the admin renders one element per line.
+// Measured pretty-printed, as the admin shows it. An edited row keeps up to six
+// earlier payloads, and the admin renders one element per line.
 export const PAYLOAD_MAX_BYTES = 256 * 1024;
 
 export const EDIT_REFUSAL_REASONS = {
@@ -27,41 +28,24 @@ const EDIT_FAILURE_REASONS = {
 
 export const EDITABLE_DESCRIPTION = `editable (${REDRIVABLE_STATUSES.join(" or ")})`;
 
-// A row never edited has no counter; it reads as revision 0.
-export const payloadRevisionOf = (doc) => doc?.payloadRevision ?? 0;
-
-// Revision 0 is a row never edited: the field is missing, null or 0.
 export const revisionFilter = (revision) =>
-  revision === 0 ? { $in: [null, 0] } : revision;
+  revision === 0 ? { $exists: false } : revision;
 
-const editRecord = ({ at, by, note }) => ({
-  at: (at ?? new Date()).toISOString(),
-  by: by ?? null,
-  note,
-});
+const asLiterals = (fields) =>
+  Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [key, { $literal: value }]),
+  );
 
-// Given by the first edit alone, so later edits never push the original out.
-// Not keyed on revision 0: a purge or a redrive moves the revision on too.
-const originalFor = (original) =>
-  original === undefined ? {} : { originalPayload: original };
-
-export const editUpdate = ({
-  event,
-  by,
-  note,
-  revision,
-  original,
-  inboxColumns,
-  at,
-}) => ({
-  $set: {
-    event,
-    payloadRevision: revision + 1,
-    lastEdit: editRecord({ at, by, note }),
-    ...originalFor(original),
-    ...inboxColumns,
+// Every request value is a `$literal`: a payload string may start with `$`.
+export const editUpdate = ({ at, event, by, note, revision, inboxColumns }) => [
+  {
+    $set: {
+      ...asLiterals({ event, ...inboxColumns }),
+      payloadRevision: revision + 1,
+      history: appendEdit(editedEntry({ at, by, note })),
+    },
   },
-});
+];
 
 export const staleEdit = (box, id) =>
   Boom.preconditionFailed(

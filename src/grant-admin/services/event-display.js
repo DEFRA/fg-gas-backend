@@ -1,7 +1,5 @@
 import { outboxStatusValues } from "../../events/event-status-values.js";
 
-const RETRYING = new Set(["FAILED", "RESUBMITTED"]);
-
 const statusValues = new Map(
   outboxStatusValues.map((status) => [status.value, status]),
 );
@@ -12,10 +10,10 @@ const MINUTES_PER_HOUR = 60;
 const DECISECOND = 10;
 
 // What an absent operator is called when shown; the row keeps storing null.
-export const SYSTEM_ACTOR = "System";
+const SYSTEM_ACTOR = "System";
 
 export const actorName = (by) =>
-  typeof by === "string" && by.trim() !== "" ? by : SYSTEM_ACTOR;
+  by === null || by?.trim() === "" ? SYSTEM_ACTOR : by;
 
 // An unseen status keeps the store's spelling, the string worth grepping for.
 export const statusDisplay = (status) => {
@@ -24,7 +22,6 @@ export const statusDisplay = (status) => {
   return {
     statusLabel: label,
     statusRole: tone,
-    statusRetrying: RETRYING.has(status),
   };
 };
 
@@ -65,8 +62,3 @@ export const latency = (from, to) => {
 
 export const latencyTitle = (box) =>
   box === "inbox" ? "Received to completed" : "Queued to delivered to SNS";
-
-export const attemptsLabel = (attempts, maxAttempts) =>
-  attempts === null || attempts === undefined
-    ? "-"
-    : `${attempts}/${maxAttempts ?? "?"}`;

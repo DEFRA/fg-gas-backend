@@ -91,7 +91,6 @@ describe("Agreement status withdrawal", () => {
         completionAttempts: 1,
         status: "PUBLISHED",
         claimedBy: null,
-        claimedAt: null,
         claimExpiresAt: null,
         segregationRef: "pmf-withdrawal-client-pigs-might-fly",
       });

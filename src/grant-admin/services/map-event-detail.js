@@ -1,59 +1,22 @@
-import { payloadRevisionOf } from "../../events/event-edit.js";
-import { DEAD_LETTER } from "../../events/event-redrive.js";
+import { toIso } from "../../common/buckets/bucket.js";
+import { DEAD_LETTER, historyOf } from "../../events/event-history.js";
 import { expiryFrom } from "../../events/event-retention.js";
+import { payloadRevisionOf } from "../../events/payload-revision.js";
 import { isPlainJson, withJsonNumbers } from "../../events/plain-json.js";
-import { actorName } from "./event-display.js";
+import { statusDisplay } from "./event-display.js";
 import { CASEWORKING, GAS } from "./event-sources.js";
-import {
-  deriveTraceId,
-  normaliseGasInbox,
-  normaliseGasOutbox,
-  orNull,
-  toAttemptHistory,
-  toEventRow,
-  toIso,
-} from "./map-event-row.js";
+import { toEventHistory } from "./map-event-history.js";
 
-// Caseworking's detail is a whole stored document, so the GAS normalisers map it too.
-const INBOX = "inbox";
+// OpenSearch indexes only the trace-id half; a non-W3C value already is one.
+const W3C_TRACEPARENT = /^[0-9a-f]{2}-([0-9a-f]{32})-/i;
 
-// Rebuilt field by field, like `lastError`: another version's record must not
-// fail response validation.
-const toText = (value, fallback) =>
-  value === null || value === undefined ? fallback : String(value);
-
-const toLastPurge = (value) =>
-  value
-    ? {
-        at: toIso(value.at),
-        by: actorName(value.by),
-        reasonCode: toText(value.reasonCode, ""),
-        note: toText(value.note, null),
-      }
-    : null;
-
-const toLastEdit = (value) =>
-  value
-    ? {
-        at: toIso(value.at),
-        by: actorName(value.by),
-        note: toText(value.note, null),
-      }
-    : null;
-
-const numberOrNull = (value) => (typeof value === "number" ? value : null);
-
-const booleanOrNull = (value) => (typeof value === "boolean" ? value : null);
-
-// The owning service computes both, so a Caseworking that cannot edit names
-// neither and they read null; a null revision is what hides the admin's Edit
-// button. Only Caseworking can tell whether its own row is plain JSON: its
-// answer has already lost the BSON types.
+// Only Caseworking can tell whether its own row is plain JSON: its answer has
+// already lost the BSON types.
 const toEditFacts = (service, doc) =>
   service === CASEWORKING
     ? {
-        payloadRevision: numberOrNull(doc.payloadRevision),
-        payloadIsPlainJson: booleanOrNull(doc.payloadIsPlainJson),
+        payloadRevision: doc.payloadRevision,
+        payloadIsPlainJson: doc.payloadIsPlainJson,
       }
     : {
         payloadRevision: payloadRevisionOf(doc),
@@ -61,34 +24,34 @@ const toEditFacts = (service, doc) =>
       };
 
 // When this row would be deleted if it were purged now, and the admin's
-// signal that purging it is possible at all. The owning service computes it,
-// so a Caseworking without a purge endpoint names no key and this reads null.
-const toPurgeDeletionDate = ({ service, doc, status, retentionDays }) => {
+// signal that purging it is possible at all. The owning service computes it.
+const toPurgeDeletionDate = ({ service, doc, retentionDays }) => {
   if (service === CASEWORKING) {
-    return toIso(doc.purgeDeletionDate);
+    return doc.purgeDeletionDate;
   }
 
-  return status === DEAD_LETTER
+  return doc.status === DEAD_LETTER
     ? toIso(expiryFrom(new Date(), retentionDays))
     : null;
 };
 
-const normaliseDocument = (box, doc, maxAttempts) =>
-  box === INBOX
-    ? normaliseGasInbox(doc, maxAttempts)
-    : normaliseGasOutbox(doc, maxAttempts);
+// An outbox row carries both inside the CloudEvent, not beside it; an audit
+// row's has no id.
+const boxFacts = {
+  inbox: ({ messageId, traceparent }) => ({ eventId: messageId, traceparent }),
+  outbox: ({ event }) => ({
+    eventId: event.id,
+    traceparent: event.traceparent,
+  }),
+};
 
-const payloadFacts = (service, doc) => ({
-  payload: withJsonNumbers(doc.event ?? null),
-  ...toEditFacts(service, doc),
-  lastEdit: toLastEdit(doc.lastEdit),
-  // Kept from the first edit for as long as the row is.
-  originalPayload: withJsonNumbers(doc.originalPayload ?? null),
-});
+const toTraceId = (traceparent) => {
+  if (!traceparent) {
+    return null;
+  }
 
-// GAS cannot recognise Caseworking's audit topic, so CW's own label is taken verbatim.
-const serviceLabels = (service, doc) =>
-  service === CASEWORKING ? { derivedType: orNull(doc.type) } : {};
+  return W3C_TRACEPARENT.exec(traceparent)?.[1] ?? traceparent;
+};
 
 export const toEventDetail = ({
   service,
@@ -97,38 +60,28 @@ export const toEventDetail = ({
   maxAttempts,
   retentionDays,
 }) => {
-  const intermediate = {
-    ...normaliseDocument(box, doc, maxAttempts),
-    ...serviceLabels(service, doc),
-  };
-  const row = toEventRow({ service, box, intermediate });
+  const { eventId, traceparent } = boxFacts[box](doc);
 
   return {
-    ...row,
-    // The stamp, as the lists show it; null on a row no writer or backfill has reached.
-    eventType: orNull(doc.eventType),
-    // What a list of the same error filters by; null on a row that has none.
-    errorKey: orNull(doc.errorKey),
-    ...payloadFacts(service, doc),
-    traceId: deriveTraceId(intermediate.traceparent),
-    segregationRef: orNull(doc.segregationRef),
-    attemptHistory: toAttemptHistory(doc.attemptHistory),
-    lastRedrive: intermediate.lastRedrive,
+    eventId: eventId ?? doc._id.toString(),
+    eventType: doc.eventType,
+    status: doc.status,
+    ...statusDisplay(doc.status),
+    createdAt: toIso(doc.publicationDate),
+    attempts: `${doc.completionAttempts}/${maxAttempts}`,
+    payload: withJsonNumbers(doc.event),
+    ...toEditFacts(service, doc),
+    traceId: toTraceId(traceparent),
+    history: toEventHistory(
+      doc,
+      service === CASEWORKING ? doc.history : historyOf(doc),
+    ),
     ...(service === GAS &&
       box === "outbox" &&
       doc.deliverySequence !== undefined && {
         purgeIsFinal: true,
       }),
-    // Kept through a redrive, so the admin can show "Previously purged".
-    lastPurge: toLastPurge(doc.lastPurge),
-    purgeDeletionDate: toPurgeDeletionDate({
-      service,
-      doc,
-      status: row.status,
-      retentionDays,
-    }),
+    purgeDeletionDate: toPurgeDeletionDate({ service, doc, retentionDays }),
     expiresAt: toIso(doc.expireAt),
-    completionDate: toIso(doc.completionDate),
-    lastResubmissionDate: toIso(doc.lastResubmissionDate),
   };
 };

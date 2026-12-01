@@ -29,7 +29,7 @@ const { db: serviceDb, mongoClient } =
 const { Inbox, InboxStatus } =
   await import("../../../src/events/models/inbox.js");
 const { OutboxStatus } = await import("../../../src/events/models/outbox.js");
-const { deadLetterEvent, redriveById, updateResubmittedEvents } =
+const { redriveById, updateResubmittedEvents } =
   await import("../../../src/events/repositories/inbox.repository.js");
 const { clearEventHandlers } =
   await import("../../../src/events/services/event-handlers.js");
@@ -150,7 +150,7 @@ describe("Payments Claim request inbox flow", () => {
   it("creates a Payment and publication from the pinned Claim snapshot before completing the request", async () => {
     const completed = await deliver();
 
-    expect(completed.status).toBe(InboxStatus.COMPLETED);
+    expect(completed.status).toBe("COMPLETED");
     await expect(paymentDocuments.countDocuments({})).resolves.toBe(1);
     await expect(paymentDocuments.findOne({})).resolves.toMatchObject({
       source: {
@@ -192,7 +192,7 @@ describe("Payments Claim request inbox flow", () => {
       claim: { ...request.claim, totalAmountPence: 9000 },
     });
 
-    expect(redelivered.status).toBe(InboxStatus.COMPLETED);
+    expect(redelivered.status).toBe("COMPLETED");
     await expect(paymentDocuments.countDocuments({})).resolves.toBe(1);
     await expect(outbox.countDocuments({})).resolves.toBe(1);
     await expect(paymentDocuments.findOne({})).resolves.toMatchObject({
@@ -208,8 +208,8 @@ describe("Payments Claim request inbox flow", () => {
   it("completes concurrent requests for one Claim without another Payment or claim ID", async () => {
     const [first, second] = await Promise.all([deliver(), deliver()]);
 
-    expect(first.status).toBe(InboxStatus.COMPLETED);
-    expect(second.status).toBe(InboxStatus.COMPLETED);
+    expect(first.status).toBe("COMPLETED");
+    expect(second.status).toBe("COMPLETED");
     await expect(paymentDocuments.countDocuments({})).resolves.toBe(1);
     await expect(outbox.countDocuments({})).resolves.toBe(1);
     await expect(
@@ -251,12 +251,12 @@ describe("Payments Claim request inbox flow", () => {
     await expect(
       outbox.findOne({ _id: publication._id }),
     ).resolves.toMatchObject({
-      status: OutboxStatus.COMPLETED,
+      status: "COMPLETED",
       event: { id: publication.event.id },
       completionAttempts: 1,
     });
     await expect(inbox.findOne({ _id: completed._id })).resolves.toMatchObject({
-      status: InboxStatus.COMPLETED,
+      status: "COMPLETED",
     });
     await expect(paymentDocuments.findOne({})).resolves.toMatchObject({
       _id: payment._id,
@@ -275,21 +275,24 @@ describe("Payments Claim request inbox flow", () => {
     const publication = await outbox.findOne({});
 
     // Simulate a lost Inbox completion after the Payment transaction committed.
-    await deadLetterEvent(Inbox.fromDocument(completed));
+    await inbox.updateOne(
+      { _id: completed._id },
+      { $set: { status: InboxStatus.DEAD_LETTER } },
+    );
     expect(
       await redriveById(completed._id.toHexString(), { by: "operator" }),
     ).toBe(true);
     await updateResubmittedEvents();
     const redriven = await inbox.findOne({ _id: completed._id });
     expect(redriven.status).toBe(InboxStatus.PUBLISHED);
-    expect(redriven.lastRedrive.by).toBe("operator");
+    expect(redriven.history.at(-1).by).toBe("operator");
 
     await new InboxSubscriber().processWithLock(
       "claim-manual-redrive",
       CLIENT_REF,
     );
     await expect(inbox.findOne({ _id: completed._id })).resolves.toMatchObject({
-      status: InboxStatus.COMPLETED,
+      status: "COMPLETED",
     });
     await expect(paymentDocuments.findOne({})).resolves.toMatchObject({
       _id: payment._id,
@@ -310,7 +313,7 @@ describe("Payments Claim request inbox flow", () => {
     await deliver();
     const nextClaim = await deliver({ ...request, clientClaimRef: "claim-2" });
 
-    expect(nextClaim.status).toBe(InboxStatus.COMPLETED);
+    expect(nextClaim.status).toBe("COMPLETED");
     await expect(paymentDocuments.countDocuments({})).resolves.toBe(2);
     await expect(outbox.countDocuments({})).resolves.toBe(2);
     await expect(
@@ -326,7 +329,10 @@ describe("Payments Claim request inbox flow", () => {
     });
 
     expect(failed.status).toBe(InboxStatus.DEAD_LETTER);
-    expect(failed.retryable).toBe(false);
+    expect(failed.history.map(({ kind }) => kind)).toEqual([
+      "attempt",
+      "dead-lettered",
+    ]);
     await expect(paymentDocuments.countDocuments({})).resolves.toBe(0);
     await expect(outbox.countDocuments({})).resolves.toBe(0);
   });
@@ -339,14 +345,14 @@ describe("Payments Claim request inbox flow", () => {
     });
 
     expect(failed.status).toBe(InboxStatus.FAILED);
-    expect(failed.retryable).toBe(true);
+    expect(failed.history.map(({ kind }) => kind)).toEqual(["attempt"]);
     await expect(paymentDocuments.countDocuments({})).resolves.toBe(0);
 
     const completed = await deliver({
       ...request,
       clientClaimRef: "claim-valid",
     });
-    expect(completed.status).toBe(InboxStatus.COMPLETED);
+    expect(completed.status).toBe("COMPLETED");
     await expect(paymentDocuments.findOne({})).resolves.toMatchObject({
       paymentHubClaimId: "R00000001",
       source: { clientClaimRef: "claim-valid" },
