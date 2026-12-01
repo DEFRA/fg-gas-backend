@@ -225,6 +225,51 @@ describe("processMessage", () => {
     expect(DeleteMessageCommand).not.toHaveBeenCalled();
     expect(logger.error).toHaveBeenCalled();
   });
+
+  it("logs processing under the message's traceparent", async () => {
+    let traceParentWhenLogged;
+    logger.info.mockImplementationOnce(() => {
+      traceParentWhenLogged = getTraceParent();
+    });
+
+    await consumer.processMessage(
+      sqsMessage({ id: "1", traceparent: "existing-trace" }),
+    );
+
+    expect(logger.info).toHaveBeenCalledWith("Processing SQS message msg-1");
+    expect(traceParentWhenLogged).toBe("existing-trace");
+  });
+
+  it("logs a handler failure under the message's traceparent", async () => {
+    const err = new Error("handler failed");
+    onMessage.mockRejectedValueOnce(err);
+    let traceParentWhenLogged;
+    logger.error.mockImplementationOnce(() => {
+      traceParentWhenLogged = getTraceParent();
+    });
+
+    await consumer.processMessage(
+      sqsMessage({ id: "1", traceparent: "existing-trace" }),
+    );
+
+    expect(logger.error).toHaveBeenCalledWith(
+      { err },
+      "Error processing SQS message msg-1",
+    );
+    expect(traceParentWhenLogged).toBe("existing-trace");
+  });
+
+  // Not deleted, so SQS redelivers it and it ends up on the dead-letter queue.
+  it("logs a body that is not JSON and leaves the message on the queue", async () => {
+    await consumer.processMessage(sqsMessage(null, { Body: "not json" }));
+
+    expect(logger.error).toHaveBeenCalledWith(
+      { err: expect.any(SyntaxError) },
+      "Error parsing SQS message body for message msg-1",
+    );
+    expect(onMessage).not.toHaveBeenCalled();
+    expect(DeleteMessageCommand).not.toHaveBeenCalled();
+  });
 });
 
 describe("poll", () => {
@@ -282,7 +327,8 @@ describe("poll", () => {
     await consumer.poll();
 
     expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining("sqs unavailable"),
+      { err: expect.objectContaining({ message: "sqs unavailable" }) },
+      `Error polling SQS queue ${consumer.queueUrl}`,
     );
     expect(setTimeout).toHaveBeenCalledWith(30000);
     expect(consumer.getMessages).toHaveBeenCalledTimes(2);
