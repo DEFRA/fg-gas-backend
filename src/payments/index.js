@@ -12,6 +12,7 @@ import { compilePaymentDefinition } from "./use-cases/compile-payment-definition
 import {
   buildHistoricalAgreementPayment,
   checkHistoricalAgreementPayment,
+  countHistoricalAgreementPayments,
   findClaimIdCounterSequence,
   importHistoricalAgreementPayment,
   seedClaimIdCounterMinimum,
@@ -20,6 +21,7 @@ import {
 export {
   buildHistoricalAgreementPayment,
   checkHistoricalAgreementPayment,
+  countHistoricalAgreementPayments,
   findClaimIdCounterSequence,
   importHistoricalAgreementPayment,
   seedClaimIdCounterMinimum,

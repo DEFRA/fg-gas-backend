@@ -11,6 +11,8 @@ import {
   seedCounterMinimum,
 } from "../repositories/counter.repository.js";
 import {
+  countAgreementPayments,
+  findPaymentByClaimId,
   findPaymentBySource,
   insertPayment,
 } from "../repositories/payment.repository.js";
@@ -26,11 +28,13 @@ const toDeliveredDuePayment = (
   agreementNumber,
   version,
   index,
+  legacyCorrelationId,
 ) => ({
   ...duePayment,
   status: DuePaymentStatus.DELIVERED,
   correlationId:
     duePayment.correlationId ??
+    legacyCorrelationId ??
     deterministicUuid(
       `historical-due-payment:${agreementNumber}:v${version}:${index}:${duePayment.dueDate}`,
     ),
@@ -110,6 +114,7 @@ export const buildHistoricalAgreementPayment = async ({
         agreement.agreementNumber,
         agreement.version,
         index,
+        agreement.paymentSchedule?.instalments?.[index]?.correlationId,
       ),
     ),
     createdAt: executedAt,
@@ -119,7 +124,13 @@ export const buildHistoricalAgreementPayment = async ({
 export const checkHistoricalAgreementPayment = async (payment, session) => {
   const existing = await findPaymentBySource(payment.source, session);
   if (!existing) {
-    return { status: "missing" };
+    const byClaimId = await findPaymentByClaimId(
+      payment.paymentHubClaimId,
+      session,
+    );
+    return byClaimId
+      ? { status: "conflict", existing: byClaimId }
+      : { status: "missing" };
   }
 
   return isDeepStrictEqual(
@@ -144,6 +155,9 @@ export const importHistoricalAgreementPayment = async (payment, session) => {
   await insertPayment(payment, session);
   return { outcome: "inserted", payment };
 };
+
+export const countHistoricalAgreementPayments = (agreementNumbers) =>
+  countAgreementPayments(agreementNumbers);
 
 export const findClaimIdCounterSequence = (session) =>
   findCounterSequence(ClaimIdCounter, session);

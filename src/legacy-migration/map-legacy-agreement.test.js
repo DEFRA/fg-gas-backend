@@ -298,4 +298,107 @@ describe("mapLegacyAgreementRecord", () => {
 
     expect(result.errors).toEqual(["Legacy agreement has no versions"]);
   });
+
+  it("strips identifiers._id, preserves agreement-level action durations, rejects multiple invoices, and handles non-FPTT codes and malformed records", () => {
+    const version = createLegacyAcceptedVersion({
+      identifiers: {
+        _id: {
+          _bsontype: "ObjectId",
+          toString: () => "507f1f77bcf86cd799439011",
+        },
+        sbi: "900000001",
+        frn: "9000000001",
+        crn: "9000000001",
+      },
+      application: {
+        ...createLegacyAcceptedVersion().application,
+        agreementLevelActions: [{ code: "CMOR1-BASE", durationYears: 3 }],
+      },
+      payment: {
+        ...createLegacyAcceptedVersion().payment,
+        agreementLevelItems: {
+          1: {
+            code: "CMOR1-BASE",
+            description: "Base payment",
+            version: 1,
+            annualPaymentPence: 5000,
+          },
+        },
+      },
+    });
+
+    const multiInvoice = mapLegacyAgreementRecord({
+      code: "frps-private-beta",
+      configVersion: "1.0.0",
+      record: {
+        agreement: {
+          agreementNumber: "FPTT900000010",
+          clientRef: "ref-fptt-900000010",
+        },
+        grant: { code: "frps-private-beta", claimId: "R00000042" },
+        versions: [version],
+        invoices: [
+          { claimId: "R00000042", invoiceNumber: "R00000042-V001QX" },
+          { claimId: "R00000042", invoiceNumber: "R00000042-V001Q1" },
+        ],
+      },
+    });
+
+    expect(multiInvoice.currentAgreement.identifiers).toEqual({
+      sbi: "900000001",
+      frn: "9000000001",
+      crn: "9000000001",
+    });
+    const agreementAction = multiInvoice.currentAgreement.actions.find(
+      (a) => a.code === "CMOR1-BASE",
+    );
+    expect(agreementAction.durationYears).toBe(3);
+    expect(agreementAction.totalAmountPence).toBe(15000);
+    expect(multiInvoice.errors).toContain(
+      "Finalised agreement has 2 legacy invoices; expected 1",
+    );
+
+    const offeredNonFptt = mapLegacyAgreementRecord({
+      code: "other-grant",
+      configVersion: "1.0.0",
+      record: {
+        agreement: {
+          agreementNumber: "OTH900000011",
+          clientRef: "ref-oth-11",
+        },
+        grant: { code: "other-grant" },
+        versions: [
+          createLegacyAcceptedVersion({
+            code: "other-grant",
+            status: "offered",
+            scheme: "CS",
+            payment: undefined,
+            application: {
+              parcel: [],
+              agreementLevelActions: [{ code: "BASE1", durationYears: 5 }],
+            },
+          }),
+        ],
+        invoices: [],
+      },
+    });
+
+    expect(offeredNonFptt.errors).toEqual([]);
+    expect(offeredNonFptt.currentAgreement.schemeCode).toBe("CS");
+    expect(offeredNonFptt.currentAgreement.name).toBe("River Meadow Farm");
+    expect(offeredNonFptt.currentAgreement.actions).toEqual([
+      { id: "action:1", code: "BASE1", durationYears: 5 },
+    ]);
+
+    const malformed = mapLegacyAgreementRecord({
+      code: "frps-private-beta",
+      configVersion: "1.0.0",
+      record: {
+        agreement: { agreementNumber: "FPTT900000012" },
+        grant: { code: "wrong-code" },
+        versions: [createLegacyAcceptedVersion()],
+      },
+    });
+    expect(malformed.errors[0]).toContain('does not match "frps-private-beta"');
+  });
 });

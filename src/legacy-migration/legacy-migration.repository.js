@@ -12,6 +12,7 @@ import { db } from "../common/mongo-client.js";
 import { withTransaction } from "../common/with-transaction.js";
 import {
   checkHistoricalAgreementPayment,
+  countHistoricalAgreementPayments,
   importHistoricalAgreementPayment,
   seedClaimIdCounterMinimum,
 } from "../payments/index.js";
@@ -185,27 +186,40 @@ export const reconcileMigratedRecords = async (records) => {
   const agreementNumbers = records.map(
     (item) => item.currentAgreement.agreementNumber,
   );
-  const [targetAgreements, targetVersions] = await Promise.all([
+  const [targetAgreements, targetVersions, targetPayments] = await Promise.all([
     db
       .collection(agreementsCollection)
-      .countDocuments({ _id: { $in: agreementNumbers } }),
+      .countDocuments(
+        { _id: { $in: agreementNumbers } },
+        { readPreference: "primary" },
+      ),
     db
       .collection(versionsCollection)
-      .countDocuments({ agreementNumber: { $in: agreementNumbers } }),
+      .countDocuments(
+        { agreementNumber: { $in: agreementNumbers } },
+        { readPreference: "primary" },
+      ),
+    countHistoricalAgreementPayments(agreementNumbers),
   ]);
 
   const expectedVersions = records.reduce(
     (sum, item) => sum + item.mappedVersions.length,
     0,
   );
+  const expectedPayments = records.filter((item) =>
+    Boolean(item.payment),
+  ).length;
 
   return {
     sourceAgreements: agreementNumbers.length,
     targetAgreements,
     sourceVersions: expectedVersions,
     targetVersions,
+    sourcePayments: expectedPayments,
+    targetPayments,
     countsMatch:
       targetAgreements === agreementNumbers.length &&
-      targetVersions === expectedVersions,
+      targetVersions === expectedVersions &&
+      targetPayments === expectedPayments,
   };
 };

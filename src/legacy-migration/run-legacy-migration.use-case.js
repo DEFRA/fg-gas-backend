@@ -114,9 +114,17 @@ const evaluateSingleRecord = async ({ record, code, agreementDefinition }) => {
   return { ...mapped, payment, targetState };
 };
 
+const hasBatchCollision = (seen, { agreementNumber, sourceKey, claimId }) =>
+  seen.numbers.has(agreementNumber) ||
+  seen.sourceKeys.has(sourceKey) ||
+  Boolean(claimId && seen.claimIds.has(claimId));
+
 const flagBatchIdentityCollisions = (evaluated) => {
-  const seenNumbers = new Set();
-  const seenSourceKeys = new Set();
+  const seen = {
+    numbers: new Set(),
+    sourceKeys: new Set(),
+    claimIds: new Set(),
+  };
 
   for (const item of evaluated) {
     if (!item.currentAgreement) {
@@ -124,15 +132,19 @@ const flagBatchIdentityCollisions = (evaluated) => {
     }
     const { agreementNumber, code, clientRef } = item.currentAgreement;
     const sourceKey = `${code}|${clientRef}`;
+    const claimId = item.payment?.paymentHubClaimId;
 
-    if (seenNumbers.has(agreementNumber) || seenSourceKeys.has(sourceKey)) {
+    if (hasBatchCollision(seen, { agreementNumber, sourceKey, claimId })) {
       item.errors.push(
-        "Duplicate agreementNumber or (code, clientRef) in batch",
+        "Duplicate agreementNumber, (code, clientRef), or paymentHubClaimId in batch",
       );
       item.targetState = "conflict";
     }
-    seenNumbers.add(agreementNumber);
-    seenSourceKeys.add(sourceKey);
+    seen.numbers.add(agreementNumber);
+    seen.sourceKeys.add(sourceKey);
+    if (claimId) {
+      seen.claimIds.add(claimId);
+    }
   }
 };
 

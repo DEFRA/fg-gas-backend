@@ -65,6 +65,16 @@ const parseCanonicalEjson = (rawText) => {
   }
 };
 
+const readResponseBody = async (response) => {
+  try {
+    return await response.text();
+  } catch (error) {
+    throw Boom.badGateway(
+      `Failed to read legacy migration source response: ${error.message}`,
+    );
+  }
+};
+
 export const fetchLegacyMigrationSource = async (code) => {
   const { sourceUrl, token } = config.legacyMigration;
   if (!sourceUrl || !token) {
@@ -80,7 +90,7 @@ export const fetchLegacyMigrationSource = async (code) => {
     );
   }
 
-  const rawText = await response.text();
+  const rawText = await readResponseBody(response);
   const payload = parseCanonicalEjson(rawText);
   validateExportPayload(payload, code);
 

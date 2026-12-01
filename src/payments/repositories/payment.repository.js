@@ -60,3 +60,20 @@ export const findPaymentBySource = async (source, session) => {
 
   return document ? new Payment(document) : null;
 };
+
+export const findPaymentByClaimId = async (paymentHubClaimId, session) => {
+  const document = await db
+    .collection(paymentsCollection)
+    .findOne({ paymentHubClaimId }, { session });
+
+  return document ? new Payment(document) : null;
+};
+
+export const countAgreementPayments = (agreementNumbers) =>
+  db.collection(paymentsCollection).countDocuments(
+    {
+      "source.type": PaymentSourceType.AGREEMENT,
+      "source.agreementNumber": { $in: agreementNumbers },
+    },
+    { readPreference: "primary" },
+  );

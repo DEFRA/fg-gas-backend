@@ -200,6 +200,17 @@ const indexApplicationActionDurations = (version) => {
   return map;
 };
 
+const indexAgreementLevelActionDurations = (version) => {
+  const map = new Map();
+  for (const action of version.application?.agreementLevelActions ?? []) {
+    const dur = toFiniteNumber(action.durationYears);
+    if (dur !== undefined) {
+      map.set(action.code, dur);
+    }
+  }
+  return map;
+};
+
 const buildActionFromParcelItem = (id, item, durationByKey) => {
   const parcelRef = `${item.sheetId}-${item.parcelId}`;
   const duration =
@@ -217,13 +228,16 @@ const buildActionFromParcelItem = (id, item, durationByKey) => {
   });
 };
 
-const buildActionFromAgreementItem = (id, item) =>
+const buildActionFromAgreementItem = (id, item, agreementDurationByCode) =>
   omitUndefined({
     id,
     code: item.code,
     description: item.description || undefined,
     version: item.version !== undefined ? String(item.version) : undefined,
-    ...amountFields(item.annualPaymentPence, item.durationYears),
+    ...amountFields(
+      item.annualPaymentPence,
+      item.durationYears ?? agreementDurationByCode.get(item.code),
+    ),
   });
 
 const mapParcelAction = (id, parcelRef, action) =>
@@ -236,18 +250,38 @@ const mapParcelAction = (id, parcelRef, action) =>
     ...quantityFields(action.appliedFor?.quantity, action.appliedFor?.unit),
   });
 
-const mapActionsFromApplication = (version) => {
-  const actions = [];
-  let seq = 1;
+const mapAgreementLevelApplicationAction = (id, action) =>
+  omitUndefined({
+    id,
+    code: action.code,
+    description: action.description || undefined,
+    version: action.version !== undefined ? String(action.version) : undefined,
+    durationYears: toFiniteNumber(action.durationYears),
+  });
 
-  for (const parcel of version.application?.parcel ?? []) {
+const mapParcelActionsFromApplication = (parcels, nextId) => {
+  const actions = [];
+  for (const parcel of parcels) {
     const parcelRef = `${parcel.sheetId}-${parcel.parcelId}`;
     for (const action of parcel.actions ?? []) {
-      actions.push(mapParcelAction(`action:${seq++}`, parcelRef, action));
+      actions.push(mapParcelAction(nextId(), parcelRef, action));
     }
   }
-
   return actions;
+};
+
+const mapActionsFromApplication = (version) => {
+  let seq = 1;
+  const nextId = () => `action:${seq++}`;
+  const parcelActions = mapParcelActionsFromApplication(
+    version.application?.parcel ?? [],
+    nextId,
+  );
+  const agreementActions = (
+    version.application?.agreementLevelActions ?? []
+  ).map((action) => mapAgreementLevelApplicationAction(nextId(), action));
+
+  return [...parcelActions, ...agreementActions];
 };
 
 const mapActionsAndKeyIndex = (version) => {
@@ -265,6 +299,7 @@ const mapActionsAndKeyIndex = (version) => {
   }
 
   const durationByKey = indexApplicationActionDurations(version);
+  const agreementDurationByCode = indexAgreementLevelActionDurations(version);
   const actions = [];
   const parcelKeyToActionId = new Map();
   const agreementKeyToActionId = new Map();
@@ -279,7 +314,9 @@ const mapActionsAndKeyIndex = (version) => {
   for (const [key, item] of agreementEntries) {
     const id = `action:${seq++}`;
     agreementKeyToActionId.set(String(key), id);
-    actions.push(buildActionFromAgreementItem(id, item));
+    actions.push(
+      buildActionFromAgreementItem(id, item, agreementDurationByCode),
+    );
   }
 
   return { actions, parcelKeyToActionId, agreementKeyToActionId };
@@ -346,14 +383,26 @@ const extractPaymentSummary = (payment) =>
     totalAmountPence: payment?.agreementTotalPence,
   });
 
-const buildAgreementValues = (version) => {
+const resolveAgreementName = (version, code, businessName) => {
+  if (isNonEmptyString(version.name)) {
+    return version.name.trim();
+  }
+  if (!businessName) {
+    return undefined;
+  }
+  return code === "frps-private-beta" ? `${businessName} FPTT` : businessName;
+};
+
+const buildAgreementValues = (version, code) => {
   const { actions, parcelKeyToActionId, agreementKeyToActionId } =
     mapActionsAndKeyIndex(version);
   const businessName = version.applicant?.business?.name?.trim();
+  const schemeCode =
+    version.scheme ?? (code === "frps-private-beta" ? "SFI" : undefined);
 
   return omitUndefined({
-    schemeCode: version.scheme ?? "SFI",
-    name: businessName ? `${businessName} FPTT` : undefined,
+    schemeCode,
+    name: resolveAgreementName(version, code, businessName),
     applicant: mapApplicant(version.applicant),
     application: normaliseApplicationPayload(version),
     parcels: mapParcels(version),
@@ -442,12 +491,21 @@ const resolvePaymentSpec = ({
     };
   }
 
+  if (invoices.length > 1) {
+    return {
+      paymentSpec: null,
+      errors: [
+        `Finalised agreement has ${invoices.length} legacy invoices; expected 1`,
+      ],
+    };
+  }
+
   return extractFinalizedInvoiceSpec({
     agreementNumber: agreement.agreementNumber,
     finalizedVersion: versions[finalizedIndex],
     rawFinalizedVersion: rawVersions[finalizedIndex],
     grant,
-    invoice: invoices[invoices.length - 1],
+    invoice: invoices[0],
   });
 };
 
@@ -467,7 +525,23 @@ const collectMaxClaimSeq = ({ grant, versions, invoices }) => {
 const hasRequiredIdentifiers = (ids) =>
   ["sbi", "frn", "crn"].every((field) => isNonEmptyString(ids?.[field]));
 
-const validateRequiredVersionIdentity = (rawVersion, agreement, index) => {
+const pickIdentifiers = (ids) =>
+  omitUndefined({
+    sbi: ids.sbi,
+    frn: ids.frn,
+    crn: ids.crn,
+    defId: ids.defId,
+  });
+
+const validateRequiredVersionIdentity = (
+  rawVersion,
+  agreement,
+  code,
+  index,
+) => {
+  if (rawVersion.code !== undefined && rawVersion.code !== code) {
+    return `Version ${index + 1}: code "${rawVersion.code}" does not match "${code}"`;
+  }
   if (!isNonEmptyString(rawVersion.clientRef ?? agreement.clientRef)) {
     return `Version ${index + 1}: missing clientRef`;
   }
@@ -502,6 +576,7 @@ const mapSingleVersion = ({
   const identityError = validateRequiredVersionIdentity(
     rawVersion,
     agreement,
+    code,
     index,
   );
   if (identityError) {
@@ -509,7 +584,7 @@ const mapSingleVersion = ({
   }
 
   const { error, value: validatedValues } = agreementValueSchema.validate(
-    buildAgreementValues(rawVersion),
+    buildAgreementValues(rawVersion, code),
     { abortEarly: false, allowUnknown: false, convert: false },
   );
   if (error) {
@@ -540,7 +615,7 @@ const mapSingleVersion = ({
       clientRef: rawVersion.clientRef ?? agreement.clientRef,
       configVersion,
       correlationId: rawVersion.correlationId,
-      identifiers: rawVersion.identifiers,
+      identifiers: pickIdentifiers(rawVersion.identifiers),
       ...validatedValues,
       state,
       createdAt,
@@ -559,20 +634,50 @@ const mapSingleVersion = ({
   };
 };
 
-export const mapLegacyAgreementRecord = ({ record, code, configVersion }) => {
-  const { agreement, grant, versions = [], invoices = [] } = record;
-  const maxClaimSeq = collectMaxClaimSeq({ grant, versions, invoices });
-
-  if (versions.length === 0) {
-    return {
-      agreementNumber: agreement.agreementNumber,
-      errors: ["Legacy agreement has no versions"],
-      mappedVersions: [],
-      currentAgreement: null,
-      paymentSpec: null,
-      maxClaimSeq,
-    };
+const validateGrantEnvelope = (grant, code) => {
+  if (!grant || typeof grant !== "object") {
+    return "Legacy agreement is missing grant record";
   }
+  if (grant.code !== undefined && grant.code !== code) {
+    return `Legacy grant code "${grant.code}" does not match "${code}"`;
+  }
+  return null;
+};
+
+const validateRecordEnvelope = (record, code) => {
+  if (!record?.agreement) {
+    return "Malformed legacy migration record";
+  }
+  if (!isNonEmptyString(record.agreement.agreementNumber)) {
+    return "Legacy agreement is missing agreementNumber";
+  }
+  const grantError = validateGrantEnvelope(record.grant, code);
+  if (grantError) {
+    return grantError;
+  }
+  if (!Array.isArray(record.versions) || record.versions.length === 0) {
+    return "Legacy agreement has no versions";
+  }
+  return null;
+};
+
+const buildEnvelopeFailure = (record, envelopeError) => ({
+  agreementNumber: record?.agreement?.agreementNumber ?? "unknown",
+  errors: [envelopeError],
+  mappedVersions: [],
+  currentAgreement: null,
+  paymentSpec: null,
+  maxClaimSeq: 0,
+});
+
+export const mapLegacyAgreementRecord = ({ record, code, configVersion }) => {
+  const envelopeError = validateRecordEnvelope(record, code);
+  if (envelopeError) {
+    return buildEnvelopeFailure(record, envelopeError);
+  }
+
+  const { agreement, grant, versions, invoices = [] } = record;
+  const maxClaimSeq = collectMaxClaimSeq({ grant, versions, invoices });
 
   const errors = [];
   const mappedAgreements = [];
