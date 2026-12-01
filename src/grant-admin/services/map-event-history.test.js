@@ -1,5 +1,6 @@
 import { Long } from "mongodb";
 import { describe, expect, it } from "vitest";
+import { eventDetailResponseSchema } from "../schemas/event-detail-response.schema.js";
 import { toEventHistory } from "./map-event-history.js";
 
 const at = (minute) =>
@@ -173,6 +174,17 @@ describe("toEventHistory", () => {
     expect(historyFor({ history: [{ ...entry, extra: { a: 1 } }] })).toEqual(
       historyFor({ history: [entry] }),
     );
+  });
+
+  it("serves no payload kept as it was received", () => {
+    const received = { data: { a: 0 } };
+    const history = historyFor({ history: [{ ...edited(1), received }] });
+    const { error } = eventDetailResponseSchema
+      .extract("history")
+      .validate(history);
+
+    expect(history[0]).toEqual({ ...edited(1), before: null, after: null });
+    expect(error).toBeUndefined();
   });
 
   it("invents no field that is missing", () => {
