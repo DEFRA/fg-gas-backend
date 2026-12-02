@@ -68,13 +68,11 @@ const lockDoc = () => fifo.findOne({ segregationRef: REF, actor: ACTOR });
 const insertPendingEvents = async (ids) => {
   const start = Date.now() - 10_000;
   await outbox.insertMany(
-    ids.map((id, i) =>
-      Outbox.createMock({
-        _id: id,
-        segregationRef: REF,
-        publicationDate: new Date(start + i * 1000),
-      }),
-    ),
+    // Stored as written, then dated apart: toDocument() stamps the current time.
+    ids.map((id, i) => ({
+      ...Outbox.createMock({ _id: id, segregationRef: REF }).toDocument(),
+      publicationDate: new Date(start + i * 1000),
+    })),
   );
 };
 
