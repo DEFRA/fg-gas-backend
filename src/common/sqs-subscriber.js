@@ -51,9 +51,7 @@ export class SqsSubscriber {
         const messages = await this.getMessages();
         await Promise.all(messages.map((m) => this.processMessage(m)));
       } catch (err) {
-        logger.error(
-          `Error polling SQS queue ${this.queueUrl}: ${err.message}`,
-        );
+        logger.error({ err }, `Error polling SQS queue ${this.queueUrl}`);
         await setTimeout(30000);
       }
     }
@@ -62,25 +60,37 @@ export class SqsSubscriber {
   }
 
   async processMessage(message) {
-    logger.info(`Processing SQS message ${message.MessageId}`);
+    let body;
 
     try {
-      const body = JSON.parse(message.Body);
-
-      const messageMetaData = {
-        messageId: message.MessageId,
-        sentTimeStamp: message.Attributes?.SentTimestamp,
-      };
-      await withTraceParent(getOrCreateTraceParent(body), () =>
-        this.onMessage(body, message.MessageAttributes, messageMetaData),
-      );
-      await this.deleteMessage(message);
+      body = JSON.parse(message.Body);
     } catch (err) {
       logger.error(
         { err },
-        `Error processing SQS message ${message.MessageId}`,
+        `Error parsing SQS message body for message ${message.MessageId}`,
       );
+      return;
     }
+
+    const messageMetaData = {
+      messageId: message.MessageId,
+      sentTimeStamp: message.Attributes?.SentTimestamp,
+    };
+
+    // Everything logged inside carries the message's trace id.
+    await withTraceParent(getOrCreateTraceParent(body), async () => {
+      logger.info(`Processing SQS message ${message.MessageId}`);
+
+      try {
+        await this.onMessage(body, message.MessageAttributes, messageMetaData);
+        await this.deleteMessage(message);
+      } catch (err) {
+        logger.error(
+          { err },
+          `Error processing SQS message ${message.MessageId}`,
+        );
+      }
+    });
   }
 
   async getMessages() {
