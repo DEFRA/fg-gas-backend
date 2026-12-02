@@ -39,7 +39,6 @@ const PAGE = {
         status: "DEAD_LETTER",
         statusLabel: "Dead letter",
         statusRole: "error",
-        statusRetrying: false,
         createdAt: "2026-10-14T09:12:03.000Z",
         latency: null,
         latencyTitle: "Received to completed",

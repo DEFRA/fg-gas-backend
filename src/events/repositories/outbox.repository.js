@@ -3,20 +3,15 @@ import { config } from "../../common/config.js";
 import { logger } from "../../common/logger.js";
 import { db } from "../../common/mongo-client.js";
 import { editUpdate, revisionFilter } from "../event-edit.js";
-import { purgeUpdate } from "../event-purge.js";
 import {
   DEAD_LETTER,
-  REDRIVABLE_STATUSES,
-  redriveUpdate,
-} from "../event-redrive.js";
-import {
-  claimExpiredAttempt,
-  claimExpiredError,
-  deadLetterErrorKey,
-  withErrorKey,
-  pushAttemptUpdate,
-} from "../last-error.js";
-import { withoutStamps } from "../stamps.js";
+  TERMINAL_STATUSES,
+  claimExpiredUpdate,
+  deadLetterUpdate,
+  saveUpdate,
+} from "../event-history.js";
+import { purgeUpdate } from "../event-purge.js";
+import { REDRIVABLE_STATUSES, redriveUpdate } from "../event-redrive.js";
 import { Outbox, OutboxStatus } from "../models/outbox.js";
 
 const collection = "outbox";
@@ -26,22 +21,19 @@ const EXPIRES_IN_MS = config.outbox.outboxExpiresMs;
 const NUMBER_OF_RECORDS = config.outbox.outboxClaimMaxRecords;
 const RETENTION_DAYS = config.events.retentionDays;
 
+// What a handler never reads, and a save never writes back.
+const claimProjection = { history: 0, lastError: 0 };
+
+const nowIso = () => new Date().toISOString();
+
 export const deadLetterEvent = async (event) => {
   const results = await db.collection(collection).updateOne(
     {
       _id: event._id,
+      status: OutboxStatus.PUBLISHED,
+      claimedBy: null,
     },
-    [
-      {
-        $set: {
-          status: OutboxStatus.DEAD_LETTER,
-          errorKey: deadLetterErrorKey,
-          claimedAt: null,
-          claimExpiresAt: null,
-          claimedBy: null,
-        },
-      },
-    ],
+    deadLetterUpdate(nowIso()),
   );
   return results;
 };
@@ -78,7 +70,11 @@ const firstUnsentOrderedEvent = (segregationRef) =>
       segregationRef,
       ...unsentOrderedEvents,
     },
-    { sort: deliveryOrder, readPreference: "primary" },
+    {
+      sort: deliveryOrder,
+      projection: { status: 1, claimedBy: 1, completionAttempts: 1 },
+      readPreference: "primary",
+    },
   );
 
 const canClaim = (doc) =>
@@ -97,7 +93,10 @@ const nextUnordered = (lockIds) =>
         { segregationRef: { $in: [null, ""] } },
       ],
     },
-    { sort: { publicationDate: 1 } },
+    {
+      sort: { publicationDate: 1 },
+      projection: { segregationRef: 1, publicationDate: 1 },
+    },
   );
 
 const nextOrderedEvent = (lockIds) =>
@@ -158,11 +157,14 @@ const claim = (claimedBy, filter) =>
       $set: {
         status: OutboxStatus.PROCESSING,
         claimedBy,
-        claimedAt: new Date(),
         claimExpiresAt: new Date(Date.now() + EXPIRES_IN_MS),
       },
     },
-    { sort: { publicationDate: 1, _id: 1 }, returnDocument: "after" },
+    {
+      sort: { publicationDate: 1, _id: 1 },
+      returnDocument: "after",
+      projection: claimProjection,
+    },
   );
 
 export const claimEvents = async (claimedBy, segregationRef) => {
@@ -198,11 +200,9 @@ const claimUnorderedEvents = async (claimedBy, segregationRef) => {
 };
 
 export const update = async (event, claimedBy) => {
-  const { _id, ...updateDoc } = withoutStamps(event.toDocument());
-
   return db
     .collection(collection)
-    .updateOne({ _id, claimedBy }, { $set: updateDoc });
+    .updateOne({ _id: event._id, claimedBy }, saveUpdate(event.save));
 };
 
 export const insertMany = async (events, session) => {
@@ -217,27 +217,9 @@ export const updateExpiredEvents = async () => {
     {
       claimExpiresAt: { $lt: new Date() },
       // Terminal too: a stale claim must not put a purged row back in the cycle.
-      status: {
-        $nin: [
-          OutboxStatus.DEAD_LETTER,
-          OutboxStatus.COMPLETED,
-          OutboxStatus.PURGED,
-        ],
-      },
+      status: { $nin: TERMINAL_STATUSES },
     },
-    {
-      $set: {
-        status: OutboxStatus.FAILED,
-        ...withErrorKey(claimExpiredError()),
-        claimedAt: null,
-        claimExpiresAt: null,
-        claimedBy: null,
-      },
-      // Applied by Mongo: `$slice` keeps the ten most recent entries per row.
-      $push: pushAttemptUpdate(claimExpiredAttempt()),
-      // An expired claim is a failed attempt, counted where it is recorded.
-      $inc: { completionAttempts: 1 },
-    },
+    claimExpiredUpdate(OutboxStatus.FAILED, nowIso()),
   );
   return results;
 };
@@ -250,7 +232,6 @@ export const updateFailedEvents = async () => {
     {
       $set: {
         status: OutboxStatus.RESUBMITTED,
-        claimedAt: null,
         claimExpiresAt: null,
         claimedBy: null,
       },
@@ -265,7 +246,6 @@ export const updateResubmittedEvents = async () => {
     {
       $set: {
         status: OutboxStatus.PUBLISHED,
-        claimedAt: null,
         claimExpiresAt: null,
         claimedBy: null,
       },
@@ -289,39 +269,37 @@ export const updateDeadEvents = async () => {
       // `OUTBOX_MAX_RETRIES` puts already-succeeded rows at or above it.
       // A purged row keeps the attempts that killed it, so it sits at the cap
       // and this sweep would flip it back to DEAD_LETTER on the next tick.
-      status: {
-        $nin: [
-          OutboxStatus.DEAD_LETTER,
-          OutboxStatus.COMPLETED,
-          OutboxStatus.PURGED,
-        ],
-      },
+      status: { $nin: TERMINAL_STATUSES },
     },
-    [
-      {
-        $set: {
-          status: OutboxStatus.DEAD_LETTER,
-          errorKey: deadLetterErrorKey,
-          claimedAt: null,
-          claimExpiresAt: null,
-          claimedBy: null,
-        },
-      },
-    ],
+    deadLetterUpdate(nowIso()),
   );
   return results;
 };
 
 const toId = (id) => ObjectId.createFromHexString(id);
 
-// `claimedBy` is a live claim token and is never exposed.
+// `claimedBy` is a live claim token and is never exposed. From the primary, so
+// a page or a watch opened by a write reads what it wrote.
 export const findById = (id) =>
-  db
-    .collection(collection)
-    .findOne(
-      { _id: toId(id) },
-      { projection: { claimedBy: 0 }, maxTimeMS: config.adminReadTimeoutMs },
-    );
+  db.collection(collection).findOne(
+    { _id: toId(id) },
+    {
+      projection: { claimedBy: 0 },
+      maxTimeMS: config.adminReadTimeoutMs,
+      readPreference: "primary",
+    },
+  );
+
+// What a watch on the row reads: its status and attempts, never its payload.
+export const findProgressById = (id) =>
+  db.collection(collection).findOne(
+    { _id: toId(id) },
+    {
+      projection: { _id: 0, status: 1, completionAttempts: 1 },
+      maxTimeMS: config.adminReadTimeoutMs,
+      readPreference: "primary",
+    },
+  );
 
 export const findStatusById = async (id, session) => {
   const doc = await db
@@ -336,13 +314,13 @@ const redrivableOutbox = {
   status: { $in: REDRIVABLE_STATUSES },
   $or: [{ status: DEAD_LETTER }, { deliverySequence: { $exists: false } }],
 };
-export const redriveById = async (id, { by, session } = {}) => {
+export const redriveById = async (id, { by, session }) => {
   const { matchedCount } = await db.collection(collection).updateOne(
     {
       _id: toId(id),
       ...redrivableOutbox,
     },
-    redriveUpdate(OutboxStatus.RESUBMITTED, { by }),
+    redriveUpdate(OutboxStatus.RESUBMITTED, { at: nowIso(), by }),
     { session },
   );
 
@@ -352,10 +330,11 @@ export const redriveById = async (id, { by, session } = {}) => {
 // True when a DEAD_LETTER row was purged. The fence is the whole of the
 // concurrency control: a lost race returns false and the caller reads the
 // status.
-export const purgeById = async (id, { by, reasonCode, note, session } = {}) => {
+export const purgeById = async (id, { by, reasonCode, note, session }) => {
   const { matchedCount } = await db.collection(collection).updateOne(
     { _id: toId(id), status: DEAD_LETTER },
     purgeUpdate(OutboxStatus.PURGED, {
+      at: nowIso(),
       by,
       reasonCode,
       note,
@@ -376,7 +355,6 @@ export const findEditableById = (id, session) =>
         status: 1,
         event: 1,
         payloadRevision: 1,
-        lastEdit: 1,
         deliverySequence: 1,
       },
       session,
@@ -388,7 +366,7 @@ export const findEditableById = (id, session) =>
 // the status.
 export const editPayloadById = async (
   id,
-  { revision, event, original, by, note, session },
+  { revision, event, by, note, session },
 ) => {
   const { matchedCount } = await db.collection(collection).updateOne(
     {
@@ -397,11 +375,11 @@ export const editPayloadById = async (
       payloadRevision: revisionFilter(revision),
     },
     editUpdate({
+      at: nowIso(),
       event,
       by,
       note,
       revision,
-      original,
     }),
     { session },
   );

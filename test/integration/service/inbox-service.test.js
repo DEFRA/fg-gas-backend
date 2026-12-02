@@ -67,7 +67,7 @@ const createMockInbox = (id, time, segregationRef) => {
     event: {
       time,
     },
-  });
+  }).toDocument();
 };
 
 describe("inbox repository claim events", () => {
@@ -90,7 +90,10 @@ describe("inbox repository claim events", () => {
       createMockInbox("1", new Date(Date.now() - 4000).toISOString(), "ref_1"),
     ]);
 
-    const records = await claimEvents(randomUUID(), "ref_1", 4);
+    const records = [
+      ...(await claimEvents(randomUUID(), "ref_1")),
+      ...(await claimEvents(randomUUID(), "ref_1")),
+    ];
     expect(records).toHaveLength(4);
     expect(records[0]._id).toBe("1");
     expect(records[1]._id).toBe("2");
@@ -221,7 +224,6 @@ describe("inbox final write is fenced on the claim", () => {
       messageId: `fence-${randomUUID()}`,
       type: TYPE,
       segregationRef: REF,
-      completionAttempts: 0,
     });
 
   const insert = async (row, overrides = {}) =>
@@ -295,7 +297,6 @@ describe("inbox final write is fenced on the claim", () => {
     await insert(row, {
       status: "PROCESSING",
       claimedBy: "a-pod-that-died",
-      claimedAt: new Date(Date.now() - 600_000),
       claimExpiresAt: new Date(Date.now() - 60_000),
     });
     const handled = vi.fn();
@@ -317,7 +318,7 @@ describe("inbox final write is fenced on the claim", () => {
     expect(handled).toHaveBeenCalledTimes(1);
     expect(stored.claimedBy).toBeNull();
     expect(stored.completionAttempts).toBe(1);
-    expect(stored.attemptHistory.at(-1).name).toBe("ClaimExpired");
+    expect(stored.history.map(({ name }) => name)).toEqual(["ClaimExpired"]);
   });
 
   it.each([
@@ -353,11 +354,15 @@ describe("inbox final write is fenced on the claim", () => {
       const stored = await theRow(row);
       expect({
         status: stored.status,
-        lastRedriveBy: stored.lastRedrive?.by ?? null,
+        lastEntry: stored.history.at(-1),
         completionAttempts: stored.completionAttempts,
       }).toEqual({
         status: "RESUBMITTED",
-        lastRedriveBy: "operator",
+        lastEntry: {
+          kind: "redriven",
+          at: expect.any(String),
+          by: "operator",
+        },
         completionAttempts: 0,
       });
     },

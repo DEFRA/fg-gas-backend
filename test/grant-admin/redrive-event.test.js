@@ -36,11 +36,17 @@ beforeEach(async () => {
 
 const pastAttempts = () =>
   Array.from({ length: GAS_MAX_ATTEMPTS }, (_, n) => ({
+    kind: "attempt",
     at: `2026-06-16T10:0${n}:00.000Z`,
     name: "Error",
     message: "PRE-REDRIVE-FAILURE",
     stack: null,
   }));
+
+const attemptsSinceRedrive = ({ history }) =>
+  history
+    .slice(history.findLastIndex(({ kind }) => kind === "redriven") + 1)
+    .filter(({ kind }) => kind === "attempt");
 
 const aDeadInboxDoc = (overrides = {}) => ({
   _id: new ObjectId(),
@@ -48,20 +54,15 @@ const aDeadInboxDoc = (overrides = {}) => ({
   type: "cloud.defra.local.fg-cw-backend.case.status.updated",
   source: "CW",
   segregationRef: `REDRIVE-${new ObjectId().toHexString()}`,
+  eventType: "CaseStatusUpdated",
   status: "DEAD_LETTER",
   completionAttempts: GAS_MAX_ATTEMPTS,
   eventTime: "2026-06-16T10:00:00.000Z",
   publicationDate: "2026-06-16T10:00:01.000Z",
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: null,
-  lastError: {
-    name: "TypeError",
-    message: "boom",
-    at: "2026-06-16T10:05:00.000Z",
-  },
-  attemptHistory: pastAttempts(),
+  lastError: { name: "TypeError", message: "boom" },
+  history: pastAttempts(),
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: { id: "evt-redrive-1", time: "2026-06-16T10:00:00.000Z", data: {} },
   ...overrides,
@@ -77,15 +78,14 @@ const aDeadOutboxDoc = (overrides = {}) => ({
   target:
     "arn:aws:sns:eu-west-2:000000000000:gas__sns__create_new_case_fifo.fifo",
   segregationRef: `REDRIVE-${new ObjectId().toHexString()}`,
+  eventType: "CaseStatusUpdated",
   status: "DEAD_LETTER",
   completionAttempts: GAS_MAX_ATTEMPTS,
   publicationDate: new Date("2026-06-16T10:00:00.000Z"),
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: null,
   lastError: null,
-  attemptHistory: pastAttempts(),
+  history: pastAttempts(),
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: {
     id: `evt-redrive-${new ObjectId().toHexString()}`,
@@ -173,7 +173,11 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/redrive", () => {
 
       const stored = await inbox.findOne({ _id: doc._id });
 
-      expect(stored.lastRedrive).toEqual({ at: expect.any(String), by: null });
+      expect(stored.history[GAS_MAX_ATTEMPTS]).toEqual({
+        kind: "redriven",
+        at: expect.any(String),
+        by: null,
+      });
       // The poller may already have retried the row, which replaces the error.
       expect(stored.lastError).not.toBeNull();
     });
@@ -201,7 +205,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/redrive", () => {
       ["inbox", () => inbox, aDeadInboxDoc],
       ["outbox", () => outbox, aDeadOutboxDoc],
     ])(
-      "clears the %s row's attempt history as it resets the count",
+      "keeps the %s row's attempts as it resets the count",
       async (box, collectionOf, aDoc) => {
         const doc = aDoc({ status: "DEAD_LETTER" });
         await collectionOf().insertOne(doc);
@@ -211,10 +215,12 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/redrive", () => {
         // The poller may already have run the row again.
         const stored = await collectionOf().findOne({ _id: doc._id });
 
-        expect(JSON.stringify(stored.attemptHistory)).not.toContain(
-          "PRE-REDRIVE-FAILURE",
+        expect(stored.history.slice(0, GAS_MAX_ATTEMPTS)).toEqual(
+          pastAttempts(),
         );
-        expect(stored.attemptHistory.length).toBe(stored.completionAttempts);
+        expect(attemptsSinceRedrive(stored)).toHaveLength(
+          stored.completionAttempts,
+        );
       },
     );
 
@@ -232,7 +238,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/redrive", () => {
 
       expect(settled.status).toBe("COMPLETED");
       expect(settled.completionAttempts).toBe(0);
-      expect(settled.attemptHistory ?? []).toHaveLength(0);
+      expect(attemptsSinceRedrive(settled)).toHaveLength(0);
       expect(seen).not.toContain("DEAD_LETTER");
     }, 20000);
 
@@ -309,7 +315,10 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/redrive", () => {
       // outbox assertions above give it time to. The redrive itself is what matters here,
       // and the exact status is covered in inbox.repository.test.js.
       expect(stored.status).not.toBe("DEAD_LETTER");
-      expect(stored.lastRedrive).not.toBeNull();
+      expect(stored.history.map(({ kind }) => kind)).toContain("redriven");
+      expect(attemptsSinceRedrive(stored)).toHaveLength(
+        stored.completionAttempts,
+      );
     });
 
     it("audits a refused redrive as a FAILURE", async () => {
@@ -393,45 +402,50 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/redrive", () => {
   });
 });
 
-describe("attempt history after a real redrive", () => {
-  it("holds only post-redrive attempts when the redriven row fails again", async () => {
+describe("the history after a real redrive", () => {
+  it("holds the attempts before and after it when the redriven row fails again", async () => {
     const doc = aDeadInboxDoc();
     await inbox.insertOne(doc);
-
-    const before = await inbox.findOne({ _id: doc._id });
-    expect(before.attemptHistory).toHaveLength(GAS_MAX_ATTEMPTS);
 
     await redrive("gas", "inbox", doc._id.toHexString());
 
     const { doc: settled } = await waitFor(
       inbox,
       doc._id,
-      (row) => (row.attemptHistory ?? []).length > 0,
+      (row) => attemptsSinceRedrive(row).length > 0,
     );
 
-    expect(settled.attemptHistory.length).toBeGreaterThan(0);
-    expect(settled.attemptHistory.at(-1)).toEqual({
+    expect(attemptsSinceRedrive(settled).at(-1)).toEqual({
+      kind: "attempt",
       at: expect.any(String),
       name: expect.any(String),
       message: expect.any(String),
       stack: expect.any(String),
     });
-    expect(settled.attemptHistory.length).toBeLessThanOrEqual(GAS_MAX_ATTEMPTS);
-    expect(JSON.stringify(settled.attemptHistory)).not.toContain(
-      "PRE-REDRIVE-FAILURE",
+    expect(attemptsSinceRedrive(settled)).toHaveLength(
+      settled.completionAttempts,
     );
-    expect(settled.attemptHistory).toHaveLength(settled.completionAttempts);
+    expect(settled.completionAttempts).toBeLessThanOrEqual(GAS_MAX_ATTEMPTS);
 
     const { payload } = await wreck.get(
       `/grant-admin/events/gas/inbox/${doc._id.toHexString()}`,
     );
 
-    expect(payload.attemptHistory.length).toBeGreaterThan(0);
-    expect(payload.attemptHistory.at(-1).name).toBe(
-      settled.attemptHistory.at(-1).name,
-    );
-    expect(payload.attemptHistory.at(-1).stack).toBe(
-      settled.attemptHistory.at(-1).stack,
-    );
+    expect(
+      payload.history
+        .toReversed()
+        .slice(0, GAS_MAX_ATTEMPTS + 3)
+        .map(({ kind }) => kind),
+    ).toEqual([
+      "received",
+      ...pastAttempts().map(() => "attempt"),
+      "redriven",
+      "attempt",
+    ]);
+    expect(payload.history.at(-GAS_MAX_ATTEMPTS - 2).by).toBe("System");
+    expect(payload.history.at(-GAS_MAX_ATTEMPTS - 3)).toEqual({
+      ...attemptsSinceRedrive(settled)[0],
+      number: GAS_MAX_ATTEMPTS + 1,
+    });
   }, 20000);
 });

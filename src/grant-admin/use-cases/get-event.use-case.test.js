@@ -28,7 +28,6 @@ const aGasInboxDoc = (overrides = {}) => ({
   completionAttempts: 5,
   traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
   publicationDate: "2026-06-16T10:00:00.000Z",
-  lastResubmissionDate: null,
   completionDate: null,
   lastError: null,
   event: { id: "evt-1", data: { clientRef: "REF-1" } },
@@ -39,6 +38,7 @@ const aCwInboxDoc = (overrides = {}) => ({
   ...aGasInboxDoc(),
   _id: ID,
   maxAttempts: 7,
+  history: [],
   ...overrides,
 });
 
@@ -74,7 +74,7 @@ describe("getEventUseCase gas", () => {
     const event = await call({ box: "outbox" });
 
     expect(findGasOutboxById).toHaveBeenCalledWith(ID);
-    expect(event.box).toBe("outbox");
+    expect(event.eventId).toBe("evt-2");
   });
 
   it("returns a normalised detail with the payload attached", async () => {
@@ -82,8 +82,6 @@ describe("getEventUseCase gas", () => {
 
     const event = await call();
 
-    expect(event.service).toBe("gas");
-    expect(event.id).toBe(ID);
     expect(event.payload).toEqual({
       id: "evt-1",
       data: { clientRef: "REF-1" },
@@ -126,7 +124,6 @@ describe("getEventUseCase caseworking", () => {
 
     const event = await call({ service: "caseworking" });
 
-    expect(event.service).toBe("caseworking");
     expect(event.payload).toEqual({
       id: "evt-1",
       data: { clientRef: "REF-1" },
@@ -250,7 +247,6 @@ describe("getEventUseCase record", () => {
       code: "frps-private-beta",
       ref: "ref-1",
     });
-    expect(event.searchRef).toBe("GLD-9B2");
   });
 
   it("links a GAS-stored case status update to the application too", async () => {
@@ -268,7 +264,7 @@ describe("getEventUseCase record", () => {
     });
   });
 
-  it("gives no record, but still a searchRef, when the application is missing", async () => {
+  it("gives no record when the application is missing", async () => {
     findGasInboxById.mockResolvedValue(
       withData({ clientRef: "ref-1", code: "frps-private-beta" }),
     );
@@ -277,7 +273,6 @@ describe("getEventUseCase record", () => {
     const event = await call();
 
     expect(event.record).toBeNull();
-    expect(event.searchRef).toBe("GLD-9B2");
   });
 
   it("shows the event with no record when the application cannot be checked", async () => {
@@ -291,7 +286,6 @@ describe("getEventUseCase record", () => {
     const event = await call();
 
     expect(event.record).toBeNull();
-    expect(event.searchRef).toBe("GLD-9B2");
     expect(error).toHaveBeenCalledWith(
       "Get event: application link unknown: read failed",
     );
@@ -306,7 +300,7 @@ describe("getEventUseCase record", () => {
     expect(event.record).toBeNull();
   });
 
-  it("gives an audit row neither a record nor a searchRef", async () => {
+  it("gives an audit row no record", async () => {
     findGasOutboxById.mockResolvedValue({
       _id: new ObjectId(ID),
       target: "arn:aws:sns:eu-west-2:000000000000:gas__sns__audit_topic_arn",
@@ -321,10 +315,9 @@ describe("getEventUseCase record", () => {
 
     expect(applicationExists).not.toHaveBeenCalled();
     expect(event.record).toBeNull();
-    expect(event.searchRef).toBeNull();
   });
 
-  it("leaves a Caseworking row unlinked, with its searchRef", async () => {
+  it("leaves a Caseworking row unlinked", async () => {
     findCwEvent.mockResolvedValue(
       aCwInboxDoc({
         event: {
@@ -338,7 +331,6 @@ describe("getEventUseCase record", () => {
 
     expect(applicationExists).not.toHaveBeenCalled();
     expect(event.record).toBeNull();
-    expect(event.searchRef).toBe("GLD-9B2");
   });
 
   it("links a Caseworking row to its case only when Caseworking says it exists", async () => {
@@ -377,7 +369,6 @@ describe("getEventUseCase record", () => {
       ref: "ref-1",
     });
     expect(missing.record).toBeNull();
-    expect(missing.searchRef).toBe("GLD-9B2");
     expect(unsaid.record).toBeNull();
     expect(linked).not.toHaveProperty("case");
   });
