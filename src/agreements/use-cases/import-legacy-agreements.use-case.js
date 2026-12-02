@@ -67,7 +67,11 @@ const prepare = async ({
   return toDocuments(record, agreementVersions);
 };
 
-const withoutMarker = ({ migration, ...current }) => current;
+const withoutMarker = (current) => {
+  const unmarked = { ...current };
+  delete unmarked.migration;
+  return unmarked;
+};
 
 // Already imported identically: skip. Anything else under that number: leave
 // it alone and report a conflict.
