@@ -130,8 +130,9 @@ records (`event-audit.js`), the statuses they move through
 (`event-retention.js`), what redriving one means (`event-redrive.js`), what
 purging one means (`event-purge.js`), what editing one's payload means
 (`event-edit.js`, with `payload-changes.js` for what an edit changed and
-`plain-json.js` for whether a payload survives one), and how a failure is
-recorded (`last-error.js`).
+`plain-json.js` for whether a payload survives one and `payload-revision.js`
+for the counter that refuses a stale one), and the history of what
+happened to a row, its failures included (`event-history.js`).
 
 The event-store code previously lived partly in `src/common/` and partly in
 `src/grants/`. Neither was a valid owner: `common` is infrastructure with no

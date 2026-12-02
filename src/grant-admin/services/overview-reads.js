@@ -15,7 +15,7 @@ import {
   auditActions,
 } from "../../events/audit-constants.js";
 import { auditedRead } from "../../events/audited-read.js";
-import { DEAD_LETTER } from "../../events/event-redrive.js";
+import { DEAD_LETTER } from "../../events/event-history.js";
 import {
   countCwDeadLetters,
   findCwBuckets,

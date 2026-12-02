@@ -37,6 +37,7 @@ beforeEach(async () => {
 
 const pastAttempts = () =>
   Array.from({ length: GAS_MAX_ATTEMPTS }, (_, n) => ({
+    kind: "attempt",
     at: `2026-06-16T10:0${n}:00.000Z`,
     name: "Error",
     message: "PRE-EDIT-FAILURE",
@@ -57,20 +58,16 @@ const aDeadInboxDoc = (overrides = {}) => ({
   type: "cloud.defra.local.fg-cw-backend.case.status.updated",
   source: "CW",
   segregationRef: `EDIT-${new ObjectId().toHexString()}`,
+  eventType: "CaseStatusUpdated",
   status: "DEAD_LETTER",
   completionAttempts: GAS_MAX_ATTEMPTS,
   eventTime: "2026-06-16T10:00:00.000Z",
   publicationDate: "2026-06-16T10:00:01.000Z",
   completionDate: null,
   expireAt: null,
-  lastError: {
-    name: "TypeError",
-    message: "boom",
-    at: "2026-06-16T10:05:00.000Z",
-  },
-  attemptHistory: pastAttempts(),
+  lastError: { name: "TypeError", message: "boom" },
+  history: pastAttempts(),
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: anInboxEvent(),
   ...overrides,
@@ -88,15 +85,15 @@ const aDeadOutboxDoc = (overrides = {}) => ({
   target:
     "arn:aws:sns:eu-west-2:000000000000:gas__sns__create_new_case_fifo.fifo",
   segregationRef: `EDIT-${new ObjectId().toHexString()}`,
+  eventType: "CaseStatusUpdated",
   status: "DEAD_LETTER",
   completionAttempts: GAS_MAX_ATTEMPTS,
   publicationDate: new Date("2026-06-16T10:00:00.000Z"),
   completionDate: null,
   expireAt: null,
   lastError: null,
-  attemptHistory: pastAttempts(),
+  history: pastAttempts(),
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: anOutboxEvent(),
   ...overrides,
@@ -110,14 +107,15 @@ const aCwInboxDetail = () => ({
   status: "DEAD_LETTER",
   completionAttempts: 7,
   maxAttempts: 7,
+  payloadRevision: 4,
+  payloadIsPlainJson: true,
+  purgeDeletionDate: null,
+  history: [],
   eventTime: "2026-06-16T09:00:00.000Z",
   publicationDate: "2026-06-16T09:00:01.000Z",
-  lastResubmissionDate: null,
   completionDate: null,
-  lastError: { name: "ClaimExpired", message: "expired", at: null },
-  claimedAt: null,
+  eventType: "CreateCase",
   claimExpiresAt: null,
-  payloadRevision: 4,
   event: { id: "cw-evt-1", data: { caseRef: "CASE-REF-1" } },
 });
 
@@ -323,14 +321,17 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
 
         expect(stored.status).toBe("DEAD_LETTER");
         expect(stored.event).toEqual(edited);
-        expect(stored.originalPayload).toEqual(doc.event);
         expect(stored.payloadRevision).toBe(1);
-        expect(stored.lastEdit).toEqual({
-          at: expect.any(String),
-          by: "donatas",
-          note: NOTE,
-        });
-        expect(stored.attemptHistory).toHaveLength(GAS_MAX_ATTEMPTS);
+        expect(stored.history).toEqual([
+          ...pastAttempts(),
+          {
+            kind: "payload-edited",
+            at: expect.any(String),
+            by: "donatas",
+            note: NOTE,
+            before: doc.event,
+          },
+        ]);
         expect(stored.completionAttempts).toBe(GAS_MAX_ATTEMPTS);
         expect(stored.lastError).toEqual(doc.lastError);
       },
@@ -368,7 +369,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
       expect(payload.changedPaths).toEqual(["/audit/details/a"]);
     });
 
-    it("keeps the first original through a second edit", async () => {
+    it("keeps what each edit replaced", async () => {
       const doc = aDeadInboxDoc();
       await inbox.insertOne(doc);
       const id = doc._id.toHexString();
@@ -385,9 +386,11 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
 
       const stored = await inbox.findOne({ _id: doc._id });
 
-      expect(stored.originalPayload).toEqual(doc.event);
       expect(stored.event.data.sheetId).toBe("B");
-      expect(stored.lastEdit.note).toBe("second");
+      expect(stored.history.slice(-2)).toMatchObject([
+        { note: NOTE, before: doc.event },
+        { note: "second", before: withSheetId(doc.event, "A") },
+      ]);
     });
 
     // The poller claims by `eventTime`, so the columns follow the envelope.
@@ -440,7 +443,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
       const stored = await inbox.findOne({ _id: doc._id });
 
       expect(stored.event).toEqual(doc.event);
-      expect(stored).not.toHaveProperty("lastEdit");
+      expect(stored.history).toEqual(doc.history);
     });
 
     it("saves and redrives in one call, auditing both", async () => {
@@ -463,10 +466,12 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
       const stored = await inbox.findOne({ _id: doc._id });
 
       expect(stored.event.data.sheetId).toBe("AA0109");
-      expect(stored.lastRedrive).toEqual({
-        at: expect.any(String),
-        by: "donatas",
-      });
+      expect(
+        stored.history.slice(GAS_MAX_ATTEMPTS, GAS_MAX_ATTEMPTS + 2),
+      ).toMatchObject([
+        { kind: "payload-edited", by: "donatas" },
+        { kind: "redriven", by: "donatas" },
+      ]);
       expect(await auditsOf(id, "EDIT_EVENT_PAYLOAD")).toHaveLength(1);
       expect(await auditsOf(id, "REDRIVE_EVENT")).toHaveLength(1);
     });
@@ -491,9 +496,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
       expect(body).toMatchObject({
         code: "STALE_REVISION",
         event: {
-          service: "gas",
-          box: "inbox",
-          id,
+          eventId: doc.messageId,
           payloadRevision: 1,
           payload: { data: { sheetId: "FIRST" } },
         },
@@ -502,7 +505,9 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
       expect(body.shell.catalogue.buckets).toEqual(expect.any(Array));
       expect(await auditsOf(id, "VIEW_EVENT")).toHaveLength(1);
       expect(await auditsOf(id, "REDRIVE_EVENT")).toHaveLength(0);
-      expect((await inbox.findOne({ _id: doc._id })).lastRedrive).toBeFalsy();
+      expect(
+        (await inbox.findOne({ _id: doc._id })).history.map(({ kind }) => kind),
+      ).not.toContain("redriven");
     });
 
     it("412s a stale editor and keeps the edit that got there first", async () => {
@@ -572,8 +577,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
       expect((await outbox.findOne({ _id: doc._id })).payloadRevision).toBe(4);
     });
 
-    // The purge moved the revision on, but nobody had edited the row yet.
-    it("keeps the original on the first edit of a purged row", async () => {
+    it("keeps what the first edit of a purged row replaced", async () => {
       const doc = aDeadInboxDoc();
       await inbox.insertOne(doc);
       const id = doc._id.toHexString();
@@ -592,31 +596,8 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
 
       expect(opened.payloadRevision).toBe(1);
       expect(stored.payloadRevision).toBe(2);
-      expect(stored.originalPayload).toEqual(doc.event);
+      expect(stored.history.at(-1).before).toEqual(doc.event);
     });
-
-    it.each([
-      ["inbox", () => inbox, aDeadInboxDoc],
-      ["outbox", () => outbox, aDeadOutboxDoc],
-    ])(
-      "edits a %s row stored with payloadRevision 0 at revision 0",
-      async (box, collectionOf, aDoc) => {
-        const doc = aDoc({ payloadRevision: 0 });
-        await collectionOf().insertOne(doc);
-
-        const { payload } = await edit(
-          "gas",
-          box,
-          doc._id.toHexString(),
-          anEdit(withSheetId(doc.event)),
-        );
-
-        expect(payload.payloadRevision).toBe(1);
-        expect((await collectionOf().findOne({ _id: doc._id })).event).toEqual(
-          withSheetId(doc.event),
-        );
-      },
-    );
 
     it("412s a revision ahead of the row", async () => {
       const doc = aDeadInboxDoc();
@@ -862,12 +843,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
       expect(statusCode).toBe(412);
       expect(body).toMatchObject({
         code: "STALE_REVISION",
-        event: {
-          service: "caseworking",
-          box: "inbox",
-          id: UNKNOWN_ID,
-          payloadRevision: 4,
-        },
+        event: { eventId: "cw-msg-1", payloadRevision: 4 },
       });
     });
 
@@ -946,13 +922,12 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/payload", () => {
 });
 
 describe("an edited event after the pollers have had it", () => {
-  const EDIT_FIELDS = ["payloadRevision", "lastEdit", "originalPayload"];
+  const editFieldsOf = ({ payloadRevision, history }) => ({
+    payloadRevision,
+    edits: history.filter(({ kind }) => kind === "payload-edited"),
+  });
 
-  const editFieldsOf = (row) =>
-    Object.fromEntries(EDIT_FIELDS.map((field) => [field, row[field]]));
-
-  // The inbox handler fails this payload, so the poller saves the row again
-  // with the whole model.
+  // The inbox handler fails this payload, so the poller saves the row again.
   it("keeps the edit fields through an inbox poller save", async () => {
     const doc = aDeadInboxDoc();
     await inbox.insertOne(doc);
@@ -1008,11 +983,12 @@ describe("the event detail an edit is driven from", () => {
 
     expect(payload.payloadRevision).toBe(0);
     expect(payload.payloadIsPlainJson).toBe(true);
-    expect(payload.lastEdit).toBeNull();
-    expect(payload.originalPayload).toBeNull();
+    expect(payload.history.map(({ kind }) => kind)).not.toContain(
+      "payload-edited",
+    );
   });
 
-  it("shows the edit, the original and the new revision once edited", async () => {
+  it("shows the edit, what it replaced and the new revision once edited", async () => {
     const doc = aDeadOutboxDoc();
     await outbox.insertOne(doc);
     const id = doc._id.toHexString();
@@ -1024,11 +1000,13 @@ describe("the event detail an edit is driven from", () => {
     expect(res.statusCode).toBe(200);
     expect(payload.payloadRevision).toBe(1);
     expect(payload.payload).toEqual(withSheetId(doc.event));
-    expect(payload.originalPayload).toEqual(doc.event);
-    expect(payload.lastEdit).toEqual({
+    expect(payload.history[0]).toEqual({
+      kind: "payload-edited",
       at: expect.any(String),
       by: "donatas",
       note: NOTE,
+      before: doc.event,
+      after: withSheetId(doc.event),
     });
   });
 
@@ -1059,7 +1037,7 @@ describe("the event detail an edit is driven from", () => {
     const stored = await outbox.findOne({ _id: doc._id });
 
     expect(stored.event.data.submittedAt).toBe("2026-06-16T10:00:00.000Z");
-    expect(stored.originalPayload.data.submittedAt).toBeInstanceOf(Date);
+    expect(stored.history.at(-1).before.data.submittedAt).toBeInstanceOf(Date);
   });
 
   it("serves BSON numbers as JSON text, and saves them back untouched as it", async () => {
@@ -1097,8 +1075,8 @@ describe("the event detail an edit is driven from", () => {
     const stored = await outbox.findOne({ _id: doc._id });
 
     expect(stored.event.data).toEqual(payload.payload.data);
-    expect(stored.originalPayload.data.big).toBeInstanceOf(Long);
-    expect(stored.originalPayload.data.amount).toBeInstanceOf(Decimal128);
+    expect(stored.history.at(-1).before.data.big).toBeInstanceOf(Long);
+    expect(stored.history.at(-1).before.data.amount).toBeInstanceOf(Decimal128);
 
     const { details } = (await auditOf(id)).event.audit;
 
@@ -1107,7 +1085,7 @@ describe("the event detail an edit is driven from", () => {
     const after = await detailOf("gas", "outbox", id);
 
     expect(after.payload.payloadIsPlainJson).toBe(true);
-    expect(after.payload.originalPayload.data).toEqual(payload.payload.data);
+    expect(after.payload.history[0].before.data).toEqual(payload.payload.data);
   });
 
   it("serves a safe Long as a number, which an untouched save leaves UNCHANGED", async () => {
@@ -1130,7 +1108,7 @@ describe("the event detail an edit is driven from", () => {
     expect(body.reason).toBe("UNCHANGED");
   });
 
-  it("passes Caseworking's edit fields through, and reads their absence as null", async () => {
+  it("passes Caseworking's edit fields through", async () => {
     const cwDoc = {
       messageId: "cw-msg-1",
       type: "cloud.defra.local.fg-cw-backend.case.status.updated",
@@ -1139,21 +1117,15 @@ describe("the event detail an edit is driven from", () => {
       status: "DEAD_LETTER",
       completionAttempts: 5,
       maxAttempts: 5,
+      payloadRevision: 0,
+      payloadIsPlainJson: true,
+      purgeDeletionDate: null,
+      history: [],
       publicationDate: "2026-06-16T10:00:01.000Z",
       eventTime: "2026-06-16T10:00:00.000Z",
-      lastError: null,
-      attemptHistory: [],
+      eventType: "CaseStatusUpdated",
       event: anInboxEvent(),
     };
-
-    await setCwStub({ inbox: { detail: cwDoc } });
-
-    const before = await detailOf("caseworking", "inbox", UNKNOWN_ID);
-
-    expect(before.payload.payloadRevision).toBeNull();
-    expect(before.payload.payloadIsPlainJson).toBeNull();
-    expect(before.payload.lastEdit).toBeNull();
-    expect(before.payload.originalPayload).toBeNull();
 
     await setCwStub({
       inbox: {
@@ -1161,12 +1133,15 @@ describe("the event detail an edit is driven from", () => {
           ...cwDoc,
           payloadRevision: 2,
           payloadIsPlainJson: false,
-          lastEdit: {
-            at: "2026-09-23T14:08:00.000Z",
-            by: "donatas",
-            note: "n",
-          },
-          originalPayload: { id: "evt-0" },
+          history: [
+            {
+              kind: "payload-edited",
+              at: "2026-09-23T14:08:00.000Z",
+              by: "donatas",
+              note: "n",
+              before: { id: "evt-0" },
+            },
+          ],
         },
       },
     });
@@ -1175,11 +1150,13 @@ describe("the event detail an edit is driven from", () => {
 
     expect(after.payload.payloadRevision).toBe(2);
     expect(after.payload.payloadIsPlainJson).toBe(false);
-    expect(after.payload.lastEdit).toEqual({
+    expect(after.payload.history[0]).toEqual({
+      kind: "payload-edited",
       at: "2026-09-23T14:08:00.000Z",
       by: "donatas",
       note: "n",
+      before: { id: "evt-0" },
+      after: anInboxEvent(),
     });
-    expect(after.payload.originalPayload).toEqual({ id: "evt-0" });
   });
 });

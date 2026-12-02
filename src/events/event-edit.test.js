@@ -7,19 +7,17 @@ import {
   editFailureReason,
   editRefusal,
   editUpdate,
-  payloadRevisionOf,
   revisionFilter,
   staleEdit,
 } from "./event-edit.js";
 
-const AT = new Date("2026-09-23T14:08:00.000Z");
+const AT = "2026-09-23T14:08:00.000Z";
 
 const anEdit = (overrides = {}) => ({
   event: { id: "evt-1", data: { sheetId: "AA0109" } },
   by: "donatas",
   note: "sheetId was sent as a number",
   revision: 0,
-  original: { id: "evt-1", data: { sheetId: 679 } },
   at: AT,
   ...overrides,
 });
@@ -34,88 +32,34 @@ const refusalOf = (payload) => {
 };
 
 describe("editUpdate", () => {
-  it("replaces the event, bumps the revision and records the edit", () => {
-    expect(editUpdate(anEdit({ revision: 2, original: undefined }))).toEqual({
-      $set: {
-        event: { id: "evt-1", data: { sheetId: "AA0109" } },
-        payloadRevision: 3,
-        lastEdit: {
-          at: AT.toISOString(),
-          by: "donatas",
-          note: "sheetId was sent as a number",
-        },
-      },
-    });
-  });
+  const set = (overrides) => editUpdate(anEdit(overrides))[0].$set;
 
-  it("keeps the original on the first edit", () => {
-    expect(editUpdate(anEdit()).$set).toMatchObject({
-      payloadRevision: 1,
-      originalPayload: { id: "evt-1", data: { sheetId: 679 } },
-    });
-  });
-
-  it("leaves the original alone when none is given", () => {
-    expect(
-      editUpdate(anEdit({ revision: 1, original: undefined })).$set,
-    ).not.toHaveProperty("originalPayload");
-  });
-
-  // A purge or a redrive moves the revision on without an edit.
-  it("keeps an original given past revision 0", () => {
-    expect(editUpdate(anEdit({ revision: 1 })).$set).toMatchObject({
-      payloadRevision: 2,
-      originalPayload: { id: "evt-1", data: { sheetId: 679 } },
+  it("replaces the event, as it was sent, and bumps the revision", () => {
+    expect(set({ revision: 2 })).toMatchObject({
+      event: { $literal: { id: "evt-1", data: { sheetId: "AA0109" } } },
+      payloadRevision: 3,
     });
   });
 
   it("sets the inbox columns it is given in the same write", () => {
-    const { $set } = editUpdate(
-      anEdit({
-        inboxColumns: { type: "a.b", eventTime: "2026-09-23T10:00:00.000Z" },
+    expect(
+      set({
+        inboxColumns: { type: "$a.b", eventTime: "2026-09-23T10:00:00.000Z" },
       }),
-    );
-
-    expect($set.type).toBe("a.b");
-    expect($set.eventTime).toBe("2026-09-23T10:00:00.000Z");
+    ).toMatchObject({
+      type: { $literal: "$a.b" },
+      eventTime: { $literal: "2026-09-23T10:00:00.000Z" },
+    });
   });
 
-  it("stores a null actor rather than inventing one", () => {
-    expect(editUpdate(anEdit({ by: undefined })).$set.lastEdit.by).toBeNull();
-  });
-
-  it("stamps now when no time is given", () => {
-    const before = Date.now();
-    const { at } = editUpdate(anEdit({ at: undefined })).$set.lastEdit;
-
-    expect(Date.parse(at)).toBeGreaterThanOrEqual(before);
-  });
-
-  // Written by the edit alone, so no poller save can touch them.
   it("touches neither the status nor the attempts", () => {
-    expect(Object.keys(editUpdate(anEdit()).$set)).toEqual([
-      "event",
-      "payloadRevision",
-      "lastEdit",
-      "originalPayload",
-    ]);
-  });
-});
-
-describe("payloadRevisionOf", () => {
-  it("reads a missing counter as 0", () => {
-    expect(payloadRevisionOf({})).toBe(0);
-    expect(payloadRevisionOf(null)).toBe(0);
-  });
-
-  it("reads the stored counter", () => {
-    expect(payloadRevisionOf({ payloadRevision: 4 })).toBe(4);
+    expect(Object.keys(set())).toEqual(["event", "payloadRevision", "history"]);
   });
 });
 
 describe("revisionFilter", () => {
-  it("matches a missing, null or 0 counter for revision 0", () => {
-    expect(revisionFilter(0)).toEqual({ $in: [null, 0] });
+  it("matches only a row with no counter for revision 0", () => {
+    expect(revisionFilter(0)).toEqual({ $exists: false });
   });
 
   it("matches the counter itself after that", () => {

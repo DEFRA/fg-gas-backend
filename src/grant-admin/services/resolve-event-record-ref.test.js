@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  recordRefOf,
-  resolveRecordRef,
-  searchRefOf,
-} from "./resolve-event-record-ref.js";
+import { config } from "../../common/config.js";
+import { recordRefOf, resolveRecordRef } from "./resolve-event-record-ref.js";
 
 describe("resolveRecordRef", () => {
   it.each([
@@ -60,27 +57,25 @@ describe("resolveRecordRef", () => {
   });
 });
 
-describe("recordRefOf and searchRefOf", () => {
-  const aDetail = (overrides = {}) => ({
-    type: "case.create",
-    segregationRef: "ref-1-woodland",
-    payload: { data: { caseRef: "ref-1", workflowCode: "woodland" } },
+describe("recordRefOf", () => {
+  const aRow = (overrides = {}) => ({
+    target: "arn:aws:sns:eu-west-2:000000000000:gas__sns__create_new_case_fifo",
+    event: { data: { caseRef: "ref-1", workflowCode: "woodland" } },
     ...overrides,
   });
 
-  it("read the event's own data and segregationRef", () => {
-    expect(recordRefOf(aDetail())).toEqual({ ref: "ref-1", code: "woodland" });
-    expect(searchRefOf(aDetail())).toBe("ref-1-woodland");
+  it("reads the event's own data", () => {
+    expect(recordRefOf(aRow())).toEqual({ ref: "ref-1", code: "woodland" });
   });
 
-  it("give an audit row neither", () => {
-    const audit = aDetail({ type: "audit" });
-
-    expect(recordRefOf(audit)).toBeNull();
-    expect(searchRefOf(audit)).toBeNull();
+  it("reads an inbox row's, which has no target", () => {
+    expect(recordRefOf(aRow({ target: undefined }))).toEqual({
+      ref: "ref-1",
+      code: "woodland",
+    });
   });
 
-  it("cope with a null payload", () => {
-    expect(recordRefOf(aDetail({ payload: null }))).toBeNull();
+  it("gives an audit row none", () => {
+    expect(recordRefOf(aRow({ target: config.sns.auditTopicArn }))).toBeNull();
   });
 });

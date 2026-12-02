@@ -1,11 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  AUDIT_TYPE,
-  UNKNOWN_TYPE,
-  isAuditTarget,
-  labelForMissingType,
-  shortEventType,
-} from "./event-audit.js";
+import { isAuditTarget } from "./event-audit.js";
 
 // Inlined rather than referencing the constant below: `vi.mock` is hoisted
 // above every declaration in this file.
@@ -41,41 +35,4 @@ describe("isAuditTarget", () => {
       expect(isAuditTarget(target)).toBe(false);
     },
   );
-});
-
-describe("labelForMissingType", () => {
-  it("labels an audit-addressed row", () => {
-    expect(labelForMissingType(true)).toBe(AUDIT_TYPE);
-  });
-
-  it("labels anything else that recorded no type unknown", () => {
-    expect(labelForMissingType(false)).toBe(UNKNOWN_TYPE);
-  });
-
-  it("reads the fact the caller resolved, whichever shape it came from", () => {
-    expect(labelForMissingType(isAuditTarget(ARN))).toBe(AUDIT_TYPE);
-    expect(labelForMissingType(isAuditTarget(OTHER_ARN))).toBe(UNKNOWN_TYPE);
-  });
-});
-
-describe("shortEventType", () => {
-  it("labels a type-less row on the audit topic audit", () => {
-    expect(shortEventType(null, isAuditTarget(ARN))).toBe(AUDIT_TYPE);
-  });
-
-  it.each([
-    ["a type-less row on another topic", null, OTHER_ARN],
-    ["a type-less row with no target at all", null, null],
-    ["a row storing an empty type elsewhere", "", OTHER_ARN],
-  ])("labels %s unknown", (_name, storedType, target) => {
-    expect(shortEventType(storedType, isAuditTarget(target))).toBe(
-      UNKNOWN_TYPE,
-    );
-  });
-
-  it("shows a stored type rather than a label, even on the audit topic", () => {
-    expect(shortEventType("cloud.defra.prd.svc.case.create", true)).toBe(
-      "case.create",
-    );
-  });
 });
