@@ -29,6 +29,7 @@ import {
   findNextMessage,
   update,
   updateDeadEvents,
+  updateExpiredEvents,
   updateFailedEvents,
   updateResubmittedEvents,
 } from "../repositories/outbox.repository.js";
@@ -82,7 +83,7 @@ describe("outbox.subscriber", () => {
     );
     claimEvents.mockResolvedValue([Outbox.createMock()]);
     getFifoLocks.mockResolvedValue([]);
-    setFifoLock.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+    setFifoLock.mockResolvedValue(true);
     freeFifoLock.mockResolvedValue();
     vi.spyOn(OutboxSubscriber.prototype, "processEvents").mockResolvedValue();
     const subscriber = new OutboxSubscriber();
@@ -113,7 +114,7 @@ describe("outbox.subscriber", () => {
     );
     claimEvents.mockResolvedValue([Outbox.createMock()]);
     getFifoLocks.mockResolvedValue([]);
-    setFifoLock.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+    setFifoLock.mockResolvedValue(true);
     freeFifoLock.mockResolvedValue();
 
     claimEvents
@@ -153,7 +154,7 @@ describe("outbox.subscriber", () => {
     );
     claimEvents.mockResolvedValue([Outbox.createMock()]);
     getFifoLocks.mockResolvedValue([]);
-    setFifoLock.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+    setFifoLock.mockResolvedValue(true);
     freeFifoLock.mockResolvedValue();
     claimEvents.mockResolvedValue([Outbox.createMock()]);
     const subscriber = new OutboxSubscriber(10);
@@ -452,7 +453,7 @@ describe("outbox.subscriber", () => {
       createOutbox({ segregationRef: "ref_1" }),
     );
     getFifoLocks.mockResolvedValue([]);
-    setFifoLock.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+    setFifoLock.mockResolvedValue(true);
     freeFifoLock.mockResolvedValue();
     claimEvents.mockRejectedValueOnce(error).mockResolvedValue([]);
 
@@ -477,7 +478,7 @@ describe("outbox.subscriber", () => {
       createOutbox({ segregationRef: "ref_1" }),
     );
     getFifoLocks.mockResolvedValue([]);
-    setFifoLock.mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
+    setFifoLock.mockResolvedValue(true);
     freeFifoLock.mockResolvedValue();
     claimEvents
       .mockResolvedValueOnce([Outbox.createMock()])
@@ -520,11 +521,7 @@ describe("outbox.subscriber", () => {
       .mockResolvedValueOnce({ segregationRef: null })
       .mockResolvedValueOnce({ segregationRef: "segregation_ref_1" });
     getFifoLocks.mockResolvedValue(["segregation_ref_2"]);
-    setFifoLock.mockResolvedValue({
-      matchedCount: 0,
-      modifiedCount: 1,
-      upsertedCount: 1,
-    });
+    setFifoLock.mockResolvedValue(true);
     freeFifoLock.mockResolvedValue();
     cleanupStaleLocks.mockResolvedValue({ modifiedCount: 1 });
     deadLetterEvent.mockResolvedValue({ modifiedCount: 1 });
@@ -546,17 +543,14 @@ describe("outbox.subscriber", () => {
     subscriber.stop();
   });
 
-  it("should not process events when lock acquisition fails", async () => {
+  it("should skip the reference and continue housekeeping when another worker holds the lock", async () => {
     vi.spyOn(logger, "info");
+    vi.spyOn(logger, "error");
     findNextMessage.mockResolvedValue(
       createOutbox({ segregationRef: "ref_1" }),
     );
     getFifoLocks.mockResolvedValue([]);
-    setFifoLock.mockResolvedValue({
-      matchedCount: 0,
-      modifiedCount: 0,
-      upsertedCount: 0,
-    });
+    setFifoLock.mockResolvedValue(false);
     freeFifoLock.mockResolvedValue();
     cleanupStaleLocks.mockResolvedValue({ modifiedCount: 0 });
 
@@ -564,12 +558,20 @@ describe("outbox.subscriber", () => {
     subscriber.start();
 
     await vi.waitFor(() => {
-      expect(logger.info).toHaveBeenCalledWith(
-        "Outbox Unable to process lock for segregationref ref_1",
-      );
+      expect(cleanupStaleLocks).toHaveBeenCalledWith(OutboxSubscriber.ACTOR);
     });
 
+    expect(logger.info).toHaveBeenCalledWith(
+      "Outbox Unable to process lock for segregationref ref_1",
+    );
     expect(claimEvents).not.toHaveBeenCalled();
+    expect(freeFifoLock).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(updateResubmittedEvents).toHaveBeenCalled();
+    expect(updateFailedEvents).toHaveBeenCalled();
+    expect(updateDeadEvents).toHaveBeenCalled();
+    expect(updateExpiredEvents).toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
 
     subscriber.stop();
   });

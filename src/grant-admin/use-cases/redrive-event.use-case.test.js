@@ -264,7 +264,7 @@ describe("redriveEventAuditBuilder", () => {
 });
 
 describe("redriveEventUseCase actor", () => {
-  it("persists the actor on the GAS row as lastRedrive.by", async () => {
+  it("names the actor in the GAS row's history", async () => {
     redriveGasInbox.mockResolvedValue(true);
 
     await call({ actor: "donatas" });

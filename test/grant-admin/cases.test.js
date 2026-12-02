@@ -497,13 +497,16 @@ describe("the record on a Caseworking event", () => {
     messageId: "cw-msg-1",
     type: "cloud.defra.local.fg-gas-backend.case.create",
     source: "GAS",
-    segregationRef: `ref-1-${WORKFLOW}`,
+    eventType: "CreateCase",
     status: "DEAD_LETTER",
     completionAttempts: 7,
     maxAttempts: 7,
+    payloadRevision: 0,
+    payloadIsPlainJson: true,
+    purgeDeletionDate: null,
+    history: [],
     eventTime: "2026-06-16T09:00:00.000Z",
     publicationDate: "2026-06-16T09:00:01.000Z",
-    lastError: { name: "Error", message: "failed", at: null },
     event: {
       id: "cw-evt-1",
       data: { caseRef: "ref-1", workflowCode: WORKFLOW },
@@ -532,7 +535,7 @@ describe("the record on a Caseworking event", () => {
     });
   });
 
-  it("gives no record, and keeps the searchRef, when the case is missing", async () => {
+  it("gives no record when the case is missing", async () => {
     await setCwStub({
       inbox: {
         detail: aCwDetail({
@@ -543,10 +546,7 @@ describe("the record on a Caseworking event", () => {
       },
     });
 
-    const found = await detail();
-
-    expect(found.record).toBeNull();
-    expect(found.searchRef).toBe(`ref-1-${WORKFLOW}`);
+    expect((await detail()).record).toBeNull();
   });
 
   it("makes no other call to draw the link", async () => {

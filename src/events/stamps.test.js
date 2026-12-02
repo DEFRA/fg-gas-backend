@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { INBOX, OUTBOX, defineEventType } from "./event-types.js";
 import {
-  STAMPED_FIELDS,
   auditStamps,
   backfillInboxStamps,
   backfillOutboxStamps,
   inboxStamps,
   outboxStamps,
-  withoutStamps,
 } from "./stamps.js";
 
 vi.mock("../common/config.js", () => ({
@@ -65,12 +63,6 @@ const auditPayload = (overrides) => ({
     ],
   },
   ...overrides,
-});
-
-describe("STAMPED_FIELDS", () => {
-  it("names every field a writer stamps at insert", () => {
-    expect(STAMPED_FIELDS).toEqual(["eventType", "refs"]);
-  });
 });
 
 describe("outboxStamps", () => {
@@ -284,18 +276,5 @@ describe("backfillInboxStamps", () => {
       eventType: "Unrecognised",
       refs: ["id:0b7c1d1e-0000-4000-8000-000000000002"],
     });
-  });
-});
-
-describe("withoutStamps", () => {
-  it("answers the document less every stamped field", () => {
-    expect(
-      withoutStamps({
-        status: "COMPLETED",
-        eventType: "test.sent",
-        refs: [],
-        event: { id: "1" },
-      }),
-    ).toEqual({ status: "COMPLETED", event: { id: "1" } });
   });
 });

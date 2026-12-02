@@ -37,6 +37,7 @@ beforeEach(async () => {
 
 const pastAttempts = () =>
   Array.from({ length: GAS_MAX_ATTEMPTS }, (_, n) => ({
+    kind: "attempt",
     at: `2026-06-16T10:0${n}:00.000Z`,
     name: "Error",
     message: "PRE-PURGE-FAILURE",
@@ -51,21 +52,16 @@ const aDeadInboxDoc = (overrides = {}) => ({
   type: "cloud.defra.local.fg-cw-backend.case.status.updated",
   source: "CW",
   segregationRef: `PURGE-${new ObjectId().toHexString()}`,
+  eventType: "CaseStatusUpdated",
   status: "DEAD_LETTER",
   completionAttempts: GAS_MAX_ATTEMPTS,
   eventTime: "2026-06-16T10:00:00.000Z",
   publicationDate: "2026-06-16T10:00:01.000Z",
   completionDate: null,
   expireAt: null,
-  lastPurge: null,
-  lastError: {
-    name: "TypeError",
-    message: "boom",
-    at: "2026-06-16T10:05:00.000Z",
-  },
-  attemptHistory: pastAttempts(),
+  lastError: { name: "TypeError", message: "boom" },
+  history: pastAttempts(),
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: { id: "evt-purge-1", time: "2026-06-16T10:00:00.000Z", data: {} },
   ...overrides,
@@ -76,16 +72,15 @@ const aDeadOutboxDoc = (overrides = {}) => ({
   target:
     "arn:aws:sns:eu-west-2:000000000000:gas__sns__create_new_case_fifo.fifo",
   segregationRef: `PURGE-${new ObjectId().toHexString()}`,
+  eventType: "CaseStatusUpdated",
   status: "DEAD_LETTER",
   completionAttempts: GAS_MAX_ATTEMPTS,
   publicationDate: new Date("2026-06-16T10:00:00.000Z"),
   completionDate: null,
   expireAt: null,
-  lastPurge: null,
   lastError: null,
-  attemptHistory: pastAttempts(),
+  history: pastAttempts(),
   claimedBy: null,
-  claimedAt: null,
   claimExpiresAt: null,
   event: {
     id: `evt-purge-${new ObjectId().toHexString()}`,
@@ -265,7 +260,8 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/purge", () => {
         const stored = await collectionOf().findOne({ _id: doc._id });
 
         expect(stored.status).toBe("PURGED");
-        expect(stored.lastPurge).toEqual({
+        expect(stored.history.at(-1)).toEqual({
+          kind: "purged",
           at: expect.any(String),
           by: "donatas",
           reasonCode: "SENT_IN_ERROR",
@@ -290,7 +286,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/purge", () => {
 
       const stored = await inbox.findOne({ _id: doc._id });
 
-      expect(stored.lastPurge.by).toBe("donatas");
+      expect(stored.history.at(-1).by).toBe("donatas");
     });
 
     it("stores a null note when none was given", async () => {
@@ -301,7 +297,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/purge", () => {
 
       const stored = await inbox.findOne({ _id: doc._id });
 
-      expect(stored.lastPurge.note).toBeNull();
+      expect(stored.history.at(-1).note).toBeNull();
     });
 
     // A client that sends the key regardless means the same as one that omits it.
@@ -318,7 +314,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/purge", () => {
 
       const stored = await inbox.findOne({ _id: doc._id });
 
-      expect(stored.lastPurge.note).toBeNull();
+      expect(stored.history.at(-1).note).toBeNull();
     });
 
     it("keeps the payload, the attempt history and the last error", async () => {
@@ -330,7 +326,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/purge", () => {
       const stored = await inbox.findOne({ _id: doc._id });
 
       expect(stored.event).toEqual(doc.event);
-      expect(stored.attemptHistory).toHaveLength(GAS_MAX_ATTEMPTS);
+      expect(stored.history.slice(0, GAS_MAX_ATTEMPTS)).toEqual(pastAttempts());
       expect(stored.lastError).toEqual(doc.lastError);
       expect(stored.completionAttempts).toBe(GAS_MAX_ATTEMPTS);
     });
@@ -362,7 +358,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/purge", () => {
       const stored = await inbox.findOne({ _id: doc._id });
 
       expect(stored.status).toBe("COMPLETED");
-      expect(stored.lastPurge).toBeNull();
+      expect(stored.history).toEqual(doc.history);
       expect(stored.expireAt).toBeNull();
     });
 
@@ -434,8 +430,7 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/purge", () => {
       expect(bodyOf(error).statusLabel).toBe("Purged");
     });
 
-    // Only the latest purge is kept; nothing records the earlier ones.
-    it("replaces lastPurge when the row is purged again", async () => {
+    it("keeps every purge of a row that is purged again", async () => {
       const doc = aDeadInboxDoc();
       await inbox.insertOne(doc);
 
@@ -456,9 +451,10 @@ describe("POST /grant-admin/events/{service}/{box}/{id}/purge", () => {
 
       const stored = await inbox.findOne({ _id: doc._id });
 
-      expect(stored.lastPurge.reasonCode).toBe("OTHER");
-      expect(stored.lastPurge.note).toBe("the second reason");
-      expect(JSON.stringify(stored.lastPurge)).not.toContain("the first");
+      expect(stored.history.slice(-2)).toMatchObject([
+        { reasonCode: "BROKEN_PAYLOAD", note: "the first reason" },
+        { reasonCode: "OTHER", note: "the second reason" },
+      ]);
     });
   });
 
@@ -616,8 +612,10 @@ describe("redriving a purged event", () => {
 
     expect(stored.status).not.toBe("PURGED");
     expect(stored.expireAt).toBeNull();
-    expect(stored.lastPurge).toEqual(purged.lastPurge);
-    expect(stored.lastRedrive).not.toBeNull();
+    expect(stored.history.slice(0, purged.history.length + 1)).toEqual([
+      ...purged.history,
+      { kind: "redriven", at: expect.any(String), by: null },
+    ]);
   });
 
   it("409s on a row that is neither dead-lettered nor purged", async () => {
@@ -645,7 +643,7 @@ describe("the event detail a purge is driven from", () => {
     expect(aboutDaysFromNow(payload.purgeDeletionDate, RETENTION_DAYS)).toBe(
       true,
     );
-    expect(payload.lastPurge).toBeNull();
+    expect(payload.history.map(({ kind }) => kind)).not.toContain("purged");
     expect(payload.expiresAt).toBeNull();
   });
 
@@ -664,7 +662,8 @@ describe("the event detail a purge is driven from", () => {
     expect(payload.statusLabel).toBe("Purged");
     expect(payload.purgeDeletionDate).toBeNull();
     expect(aboutDaysFromNow(payload.expiresAt, RETENTION_DAYS)).toBe(true);
-    expect(payload.lastPurge).toEqual({
+    expect(payload.history[0]).toEqual({
+      kind: "purged",
       at: expect.any(String),
       by: "donatas",
       reasonCode: "OTHER",
@@ -692,7 +691,7 @@ describe("the event detail a purge is driven from", () => {
     );
 
     expect(res.statusCode).toBe(200);
-    expect(payload.lastPurge.by).toBe("donatas");
+    expect(payload.history[0].by).toBe("donatas");
     expect(payload).toHaveProperty("purgeDeletionDate");
   });
 });

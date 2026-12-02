@@ -95,8 +95,8 @@ export class OutboxSubscriber {
 
   async processWithLock(claimToken, segregationRef) {
     logger.info(`Outbox process lock with segregationRef ${segregationRef}`);
-    const lock = await setFifoLock(OutboxSubscriber.ACTOR, segregationRef);
-    if (!lock.upsertedCount && !lock.modifiedCount) {
+    const acquired = await setFifoLock(OutboxSubscriber.ACTOR, segregationRef);
+    if (!acquired) {
       logger.info(
         `Outbox Unable to process lock for segregationref ${segregationRef}`,
       );

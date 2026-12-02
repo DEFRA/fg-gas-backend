@@ -307,7 +307,13 @@ describe("Application status reporting", () => {
     );
     deliver.mockClear();
 
-    expect(await purgeById(dead._id.toHexString())).toBe(true);
+    expect(
+      await purgeById(dead._id.toHexString(), {
+        by: "Ada",
+        reasonCode: "SENT_IN_ERROR",
+        note: null,
+      }),
+    ).toBe(true);
     await subscriber.processWithLock("purged-test", heldRef);
     expect(deliver).toHaveBeenCalledExactlyOnceWith(
       dead.target,
@@ -318,11 +324,13 @@ describe("Application status reporting", () => {
       }),
       heldRef,
     );
-    expect(await redriveById(dead._id.toHexString())).toBe(false);
+    expect(await redriveById(dead._id.toHexString(), { by: null })).toBe(false);
     expect(
       await editPayloadById(dead._id.toHexString(), {
         revision: 1,
         event: { id: "edited" },
+        by: "Ada",
+        note: "edited",
       }),
     ).toBe(false);
   });

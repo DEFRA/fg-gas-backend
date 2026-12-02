@@ -12,17 +12,37 @@ export const getFifoLocks = async (actor) => {
   return results.map((doc) => FifoLock.fromDocument(doc));
 };
 
+const DUPLICATE_KEY = 11000;
+
+// The upsert filter only matches a free lock, so when another worker holds
+// it Mongo tries to insert a second document for the same identity and the
+// unique (segregationRef, actor) index rejects it. That is contention, not
+// a failure. Any other duplicate key or error is genuine and is rethrown.
+const isLockHeldElsewhere = (error) =>
+  error?.code === DUPLICATE_KEY &&
+  error.keyPattern?.segregationRef === 1 &&
+  error.keyPattern?.actor === 1 &&
+  Object.keys(error.keyPattern).length === 2;
+
 export const setFifoLock = async (actor, segregationRef) => {
-  return await db.collection(collection).updateOne(
-    { segregationRef, actor, locked: false },
-    {
-      $set: {
-        lockedAt: new Date(Date.now()),
-        locked: true,
+  try {
+    const result = await db.collection(collection).updateOne(
+      { segregationRef, actor, locked: false },
+      {
+        $set: {
+          lockedAt: new Date(Date.now()),
+          locked: true,
+        },
       },
-    },
-    { upsert: true, returnDocument: "after" },
-  );
+      { upsert: true },
+    );
+    return Boolean(result.upsertedCount || result.modifiedCount);
+  } catch (error) {
+    if (isLockHeldElsewhere(error)) {
+      return false;
+    }
+    throw error;
+  }
 };
 
 export const freeFifoLock = async (actor, segregationRef) => {

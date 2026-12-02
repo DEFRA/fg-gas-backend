@@ -12,10 +12,7 @@ import { findById as findGasOutboxById } from "../../events/repositories/outbox.
 import { applicationExists } from "../../grants/services/application-read.service.js";
 import { findCwEvent } from "../repositories/cw-actuators.repository.js";
 import { describeError } from "../repositories/cw-http.js";
-import {
-  recordRefOf,
-  searchRefOf,
-} from "../services/resolve-event-record-ref.js";
+import { recordRefOf } from "../services/resolve-event-record-ref.js";
 import { CASEWORKING, GAS } from "../services/event-sources.js";
 import { toEventDetail } from "../services/map-event-detail.js";
 import { RECORD_KINDS } from "../services/record-kinds.js";
@@ -45,8 +42,8 @@ const isApplication = async ({ ref, code }) => {
 
 // A GAS row links to the application its refs name, once GAS has it. The
 // event is still shown when that cannot be checked.
-const gasRecordOf = async (detail) => {
-  const found = recordRefOf(detail);
+const gasRecordOf = async (doc) => {
+  const found = recordRefOf(doc);
 
   return found && (await isApplication(found))
     ? { kind: RECORD_KINDS.APPLICATION, ...found }
@@ -70,13 +67,12 @@ const getGasEvent = async (box, id) => {
 
   return {
     ...detail,
-    record: await gasRecordOf(detail),
-    searchRef: searchRefOf(detail),
+    record: await gasRecordOf(doc),
   };
 };
 
-// Caseworking checks its own case: a row whose case is missing, or a
-// Caseworking that does not say, links to nothing.
+// Caseworking checks its own case: a row whose case is missing links to
+// nothing.
 const cwRecordOf = (found) =>
   found?.exists === true
     ? {
@@ -100,7 +96,6 @@ const getCwEvent = async (box, id) => {
   return {
     ...detail,
     record: cwRecordOf(doc.case),
-    searchRef: searchRefOf(detail),
   };
 };
 

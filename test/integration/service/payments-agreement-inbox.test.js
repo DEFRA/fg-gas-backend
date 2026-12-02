@@ -27,7 +27,7 @@ const { db: serviceDb, mongoClient } =
   await import("../../../src/common/mongo-client.js");
 const { Inbox, InboxStatus } =
   await import("../../../src/events/models/inbox.js");
-const { deadLetterEvent, redriveById, updateResubmittedEvents } =
+const { redriveById, updateResubmittedEvents } =
   await import("../../../src/events/repositories/inbox.repository.js");
 const { clearEventHandlers } =
   await import("../../../src/events/services/event-handlers.js");
@@ -236,7 +236,7 @@ describe("Payments Agreement request inbox flow", () => {
 
     const completed = await handle(request);
 
-    expect(completed.status).toBe(InboxStatus.COMPLETED);
+    expect(completed.status).toBe("COMPLETED");
     await expect(paymentDocuments.countDocuments({})).resolves.toBe(1);
     await expect(paymentDocuments.findOne({})).resolves.toMatchObject({
       source: {
@@ -286,26 +286,29 @@ describe("Payments Agreement request inbox flow", () => {
 
   it("redrives an Agreement request after Payment commit without duplicating its effects", async () => {
     const request = await insertRequest();
-    const completed = await handle(request);
+    await handle(request);
     const payment = await paymentDocuments.findOne({});
     const publication = await outbox.findOne({});
 
     // The Payment committed, but the separate Inbox completion write was lost.
-    await deadLetterEvent(Inbox.fromDocument(completed));
+    await inbox.updateOne(
+      { _id: request._id },
+      { $set: { status: InboxStatus.DEAD_LETTER } },
+    );
     expect(
       await redriveById(request._id.toHexString(), { by: "operator" }),
     ).toBe(true);
     await updateResubmittedEvents();
     const redriven = await inbox.findOne({ _id: request._id });
     expect(redriven.status).toBe(InboxStatus.PUBLISHED);
-    expect(redriven.lastRedrive.by).toBe("operator");
+    expect(redriven.history.at(-1).by).toBe("operator");
 
     await new InboxSubscriber().processWithLock(
       "agreement-manual-redrive",
       AGREEMENT_NUMBER,
     );
     await expect(inbox.findOne({ _id: request._id })).resolves.toMatchObject({
-      status: InboxStatus.COMPLETED,
+      status: "COMPLETED",
     });
     await expect(paymentDocuments.findOne({})).resolves.toMatchObject({
       _id: payment._id,
@@ -331,8 +334,8 @@ describe("Payments Agreement request inbox flow", () => {
     const completed = await Promise.all([handle(first), handle(second)]);
 
     expect(completed.map(({ status }) => status)).toEqual([
-      InboxStatus.COMPLETED,
-      InboxStatus.COMPLETED,
+      "COMPLETED",
+      "COMPLETED",
     ]);
     await expect(paymentDocuments.countDocuments({})).resolves.toBe(1);
     await expect(outbox.countDocuments({})).resolves.toBe(1);
@@ -362,7 +365,7 @@ describe("Payments Agreement request inbox flow", () => {
 
     try {
       const completed = await handle(loser);
-      expect(completed.status).toBe(InboxStatus.COMPLETED);
+      expect(completed.status).toBe("COMPLETED");
     } finally {
       lookup.mockRestore();
     }
@@ -382,7 +385,10 @@ describe("Payments Agreement request inbox flow", () => {
     const failed = await handle(request);
 
     expect(failed.status).toBe(InboxStatus.DEAD_LETTER);
-    expect(failed.retryable).toBe(false);
+    expect(failed.history.map(({ kind }) => kind)).toEqual([
+      "attempt",
+      "dead-lettered",
+    ]);
     await expect(paymentDocuments.countDocuments({})).resolves.toBe(0);
     await expect(outbox.countDocuments({})).resolves.toBe(0);
   });
@@ -400,7 +406,7 @@ describe("Payments Agreement request inbox flow", () => {
     const failed = await handle(failedRequest);
 
     expect(failed.status).toBe(InboxStatus.FAILED);
-    expect(failed.retryable).toBe(true);
+    expect(failed.history.map(({ kind }) => kind)).toEqual(["attempt"]);
     await expect(
       paymentDocuments.countDocuments({
         "source.agreementNumber": failedAgreementNumber,
@@ -416,7 +422,7 @@ describe("Payments Agreement request inbox flow", () => {
 
     const completed = await handle(validRequest);
 
-    expect(completed.status).toBe(InboxStatus.COMPLETED);
+    expect(completed.status).toBe("COMPLETED");
     await expect(
       paymentDocuments.findOne({
         "source.agreementNumber": validAgreementNumber,
