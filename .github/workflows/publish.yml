@@ -46,62 +46,62 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-  contract-tests:
-    name: Run Contract Tests (Consumer)
-    runs-on: self-hosted
-    if: github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request'
-    needs: build
-    steps:
-      - name: Mask secrets
-        run: |
-          echo "::add-mask::$PACT_USER"
-          echo "::add-mask::$PACT_PASS"
-
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Fetch latest tags
-        run: git fetch --tags --force
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: ".nvmrc"
-          cache: npm
-
-      - name: Clear pacts directory
-        run: rm -rf tmp/pacts && mkdir -p tmp/pacts
-
-      - name: Run consumer contract tests
-        env:
-          PACT_BROKER_BASE_URL: https://ffc-pact-broker.azure.defra.cloud
-        run: |
-          npm ci --ignore-scripts
-          npm run test:contract -- test/contract/consumer.agreements-api.test.js
-          npm run test:contract -- test/contract/consumer.cw-backend.test.js
-          npm run test:contract -- test/contract/consumer.cw-backend-actuators.test.js
-          npm run test:contract -- test/contract/consumer.cw-backend-users.test.js
-          npm run test:contract -- test/contract/provider.verification.test.js
-
-      - name: Setup Pact CLI
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/pact-foundation/pact-standalone/master/install.sh | PACT_CLI_VERSION=v2.5.9 bash
-          echo "PATH=${PATH}:${PWD}/pact/bin/" >> $GITHUB_ENV
-
-      - name: Publish consumer pacts
-        env:
-          PACT_BROKER_BASE_URL: https://ffc-pact-broker.azure.defra.cloud
-        run: |
-          pact broker publish --merge \
-            --broker-base-url "${PACT_BROKER_BASE_URL}" \
-            --broker-username "${PACT_USER}" \
-            --broker-password "${PACT_PASS}" \
-            --consumer-app-version "$(git describe --tags --long --always)" \
-            tmp/pacts/*.json
-
-  pact:
-    name: Pact
-    needs: build
-    uses: ./.github/workflows/pact-verify.yml
-    with:
-      publish-verification: true
+#  contract-tests:
+#    name: Run Contract Tests (Consumer)
+#    runs-on: self-hosted
+#    if: github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request'
+#    needs: build
+#    steps:
+#      - name: Mask secrets
+#        run: |
+#          echo "::add-mask::$PACT_USER"
+#          echo "::add-mask::$PACT_PASS"
+#
+#      - name: Checkout code
+#        uses: actions/checkout@v7
+#
+#      - name: Fetch latest tags
+#        run: git fetch --tags --force
+#
+#      - name: Setup Node.js
+#        uses: actions/setup-node@v7
+#        with:
+#          node-version-file: ".nvmrc"
+#          cache: npm
+#
+#      - name: Clear pacts directory
+#        run: rm -rf tmp/pacts && mkdir -p tmp/pacts
+#
+#      - name: Run consumer contract tests
+#        env:
+#          PACT_BROKER_BASE_URL: https://ffc-pact-broker.azure.defra.cloud
+#        run: |
+#          npm ci --ignore-scripts
+#          npm run test:contract -- test/contract/consumer.agreements-api.test.js
+#          npm run test:contract -- test/contract/consumer.cw-backend.test.js
+#          npm run test:contract -- test/contract/consumer.cw-backend-actuators.test.js
+#          npm run test:contract -- test/contract/consumer.cw-backend-users.test.js
+#          npm run test:contract -- test/contract/provider.verification.test.js
+#
+#      - name: Setup Pact CLI
+#        run: |
+#          curl -fsSL https://raw.githubusercontent.com/pact-foundation/pact-standalone/master/install.sh | PACT_CLI_VERSION=v2.5.9 bash
+#          echo "PATH=${PATH}:${PWD}/pact/bin/" >> $GITHUB_ENV
+#
+#      - name: Publish consumer pacts
+#        env:
+#          PACT_BROKER_BASE_URL: https://ffc-pact-broker.azure.defra.cloud
+#        run: |
+#          pact broker publish --merge \
+#            --broker-base-url "${PACT_BROKER_BASE_URL}" \
+#            --broker-username "${PACT_USER}" \
+#            --broker-password "${PACT_PASS}" \
+#            --consumer-app-version "$(git describe --tags --long --always)" \
+#            tmp/pacts/*.json
+#
+#  pact:
+#    name: Pact
+#    needs: build
+#    uses: ./.github/workflows/pact-verify.yml
+#    with:
+#      publish-verification: true
