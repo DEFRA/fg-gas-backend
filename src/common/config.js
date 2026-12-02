@@ -98,6 +98,14 @@ const schema = Joi.object({
   // Optional, so environments that never call fg-cw-backend still boot.
   CW_BACKEND_URL: Joi.string().uri().optional(),
   CW_BACKEND_TOKEN: Joi.string().optional(),
+  // Temporary FGP-1320 legacy Agreement import. The route is registered only
+  // when all three are set. Remove after cutover.
+  LEGACY_AGREEMENT_IMPORT_SOURCE_URL: Joi.string().uri().allow("").optional(),
+  LEGACY_AGREEMENT_IMPORT_TOKEN: Joi.string().allow("").optional(),
+  LEGACY_AGREEMENT_IMPORT_CONFIG_VERSION: Joi.string()
+    .trim()
+    .allow("")
+    .optional(),
   ADMIN_READ_TIMEOUT_MS: Joi.number()
     .integer()
     .min(1)
@@ -252,6 +260,11 @@ export const config = {
     url: vars.CW_BACKEND_URL,
     token: vars.CW_BACKEND_TOKEN,
     timeoutMs: vars.CW_BACKEND_TIMEOUT_MS,
+  },
+  legacyAgreementImport: {
+    sourceUrl: vars.LEGACY_AGREEMENT_IMPORT_SOURCE_URL,
+    token: vars.LEGACY_AGREEMENT_IMPORT_TOKEN,
+    configVersion: vars.LEGACY_AGREEMENT_IMPORT_CONFIG_VERSION,
   },
   enableTestEndpoints: vars.ENABLE_TEST_ENDPOINTS ?? false,
   grantDefinitionCacheEnabled: vars.GRANT_DEFINITION_CACHE_ENABLED,

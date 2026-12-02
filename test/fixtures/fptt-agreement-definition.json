@@ -1,0 +1,1895 @@
+{
+  "agreementNumberPrefix": "FPTT",
+  "code": "frps-private-beta",
+  "serviceTitle": "Farm payments",
+  "processDefinitions": {
+    "CALCULATE_FPTT_PAYMENT": {
+      "type": "endpoint",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/v2/payments/calculate",
+        "service": "LAND_GRANTS"
+      },
+      "request": {
+        "body": {
+          "parcel": "jsonata:($parcels := [$.agreement.application.application.parcel[$exists(sheetId) and sheetId != null and sheetId != '' and $exists(parcelId) and parcelId != null and parcelId != '']]; $keys := [$distinct($map($parcels, function($p) { $p.sheetId & '|' & $p.parcelId }))]; [$map($keys, function($k) { ($matching := [$parcels[(sheetId & '|' & parcelId) = $k]]; $first := $matching[0]; $acts := [$reduce([$map($matching, function($p) { [$map([$p.actions], function($a) { ($q := ($exists($a.appliedFor.quantity) and $a.appliedFor.quantity != null) ? $number($a.appliedFor.quantity) : null; ($q != null and $q > 0) ? {'code': $a.code, 'quantity': $q}) })] })], function($acc, $x) { [$append($acc, $x)] }, [])]; {'sheetId': $first.sheetId, 'parcelId': $first.parcelId, 'actions': $acts}) })[$count(actions) > 0]])"
+        }
+      },
+      "output": {
+        "startDate": "$.response.payment.agreementStartDate",
+        "endDate": "$.response.payment.agreementEndDate",
+        "annualAmountPence": "$.response.payment.annualTotalPence",
+        "totalAmountPence": "$.response.payment.agreementTotalPence",
+        "actions": "jsonata:($parcelItems := $.response.payment.parcelItems; $agreementItems := $.response.payment.agreementLevelItems; $existingActions := [$.agreement.actions]; $pKeys := $exists($parcelItems) and $parcelItems != null ? [$keys($parcelItems)] : []; $aKeys := $exists($agreementItems) and $agreementItems != null ? [$keys($agreementItems)] : []; $parcelActions := [$map($pKeys, function($k) { ($v := $lookup($parcelItems, $k); $parcelRef := $v.sheetId & '-' & $v.parcelId; $existing := $existingActions[parcel = $parcelRef and code = $v.code][0]; $dur := $exists($v.durationYears) and $v.durationYears != null ? $v.durationYears : $existing.durationYears; {'ref': 'parcel:' & $k, 'code': $v.code, 'description': $v.description, 'version': $exists($v.version) and $v.version != null ? $string($v.version) : undefined, 'parcel': $parcelRef, 'quantity': $v.quantity, 'unit': $v.unit, 'ratePence': $v.rateInPence, 'annualAmountPence': $v.annualPaymentPence, 'durationYears': $dur, 'totalAmountPence': ($exists($dur) and $dur != null and $exists($v.annualPaymentPence) and $v.annualPaymentPence != null) ? ($v.annualPaymentPence * $dur) : undefined}) })]; $agreementActions := [$map($aKeys, function($k) { ($v := $lookup($agreementItems, $k); $existing := $existingActions[($not($exists(parcel)) or parcel = null) and code = $v.code][0]; $dur := $exists($v.durationYears) and $v.durationYears != null ? $v.durationYears : $existing.durationYears; {'ref': 'agreement:' & $k, 'code': $v.code, 'description': $v.description, 'version': $exists($v.version) and $v.version != null ? $string($v.version) : undefined, 'annualAmountPence': $v.annualPaymentPence, 'durationYears': $dur, 'totalAmountPence': ($exists($dur) and $dur != null and $exists($v.annualPaymentPence) and $v.annualPaymentPence != null) ? ($v.annualPaymentPence * $dur) : undefined}) })]; [$append($parcelActions, $agreementActions)])",
+        "paymentSchedule": {
+          "frequency": "$.response.payment.frequency",
+          "instalments": "jsonata:($parcelItems := $.response.payment.parcelItems; $agreementItems := $.response.payment.agreementLevelItems; [$map([$.response.payment.payments], function($p) { {'dueDate': $p.paymentDate, 'totalAmountPence': $p.totalPaymentPence, 'lineItems': [$map([$p.lineItems], function($l) { ($exists($l.parcelItemId) and $l.parcelItemId != null) ? ($item := $lookup($parcelItems, $string($l.parcelItemId)); {'actionRef': 'parcel:' & $l.parcelItemId, 'amountPence': $l.paymentPence, 'description': $p.paymentDate & ': Parcel: ' & $item.parcelId & ': ' & $item.description}) : ($item := $lookup($agreementItems, $string($l.agreementLevelItemId)); {'actionRef': 'agreement:' & $l.agreementLevelItemId, 'amountPence': $l.paymentPence, 'description': $p.paymentDate & ': One-off payment per agreement per year for ' & $item.description}) })]} })])"
+        }
+      }
+    },
+    "CREATE_AGREEMENT_PAYMENT": {
+      "type": "handler"
+    }
+  },
+  "create": {
+    "target": "offered",
+    "application": "$.input.answers",
+    "values": {
+      "schemeCode": "jsonata:$.application.scheme ?? 'SFI'",
+      "name": "jsonata:$trim($.application.applicant.business.name) & ' FPTT'",
+      "applicant": {
+        "business": {
+          "name": "$.application.applicant.business.name",
+          "address": {
+            "line1": "$.application.applicant.business.address.line1",
+            "line2": "$.application.applicant.business.address.line2",
+            "line3": "$.application.applicant.business.address.line3",
+            "line4": "$.application.applicant.business.address.line4",
+            "line5": "$.application.applicant.business.address.line5",
+            "street": "$.application.applicant.business.address.street",
+            "city": "$.application.applicant.business.address.city",
+            "postalCode": "$.application.applicant.business.address.postalCode"
+          }
+        },
+        "customer": {
+          "name": {
+            "title": "$.application.applicant.customer.name.title",
+            "first": "$.application.applicant.customer.name.first",
+            "middle": "$.application.applicant.customer.name.middle",
+            "last": "$.application.applicant.customer.name.last"
+          }
+        }
+      },
+      "parcels": "jsonata:[$map([$.application.application.parcel], function($p) { {'id': $p.sheetId & '-' & $p.parcelId, 'sheetId': $p.sheetId, 'parcelId': $p.parcelId, 'area': $exists($p.area) and $p.area != null ? {'quantity': $p.area.quantity, 'unit': $p.area.unit} : undefined} })]",
+      "actions": "jsonata:($paymentParcels := [$.application.payments.parcel]; $appParcels := [$.application.application.parcel]; $parcelActions := [$reduce([$map($paymentParcels, function($p, $pi) { ($parcelRef := $p.sheetId & '-' & $p.parcelId; $appParcel := $appParcels[sheetId = $p.sheetId and parcelId = $p.parcelId][0]; [$map([$p.actions], function($a, $ai) { ($appAction := [$appParcel.actions][code = $a.code][0]; $qtyObj := ($exists($a.appliedFor) and $a.appliedFor != null and $exists($a.appliedFor.quantity) and $a.appliedFor.quantity != null) ? $a.appliedFor : (($exists($a.eligible) and $a.eligible != null and $exists($a.eligible.quantity) and $a.eligible.quantity != null) ? $a.eligible : $appAction.appliedFor); $dur := $exists($a.durationYears) and $a.durationYears != null ? $a.durationYears : $appAction.durationYears; $ver := $exists($a.version) and $a.version != null ? $a.version : $appAction.version; {'ref': 'parcel:' & $pi & ':' & $ai, 'code': $a.code, 'description': $a.description, 'version': $exists($ver) and $ver != null ? $string($ver) : undefined, 'parcel': $parcelRef, 'quantity': ($exists($qtyObj.quantity) and $qtyObj.quantity != null and $exists($qtyObj.unit) and $qtyObj.unit != null) ? $qtyObj.quantity : undefined, 'unit': ($exists($qtyObj.quantity) and $qtyObj.quantity != null and $exists($qtyObj.unit) and $qtyObj.unit != null) ? $qtyObj.unit : undefined, 'durationYears': $dur, 'ratePence': $a.paymentRates, 'annualAmountPence': $a.annualPaymentPence, 'totalAmountPence': ($exists($a.annualPaymentPence) and $a.annualPaymentPence != null and $exists($dur) and $dur != null) ? ($a.annualPaymentPence * $dur) : undefined}) })]) })], function($acc, $x) { [$append($acc, $x)] }, [])]; $agreementActions := [$map([$.application.payments.agreement], function($a, $ai) { {'ref': 'agreement:' & $ai, 'code': $a.code, 'description': $a.description, 'durationYears': $a.durationYears, 'ratePence': $a.paymentRates, 'annualAmountPence': $a.annualPaymentPence, 'totalAmountPence': ($exists($a.annualPaymentPence) and $a.annualPaymentPence != null and $exists($a.durationYears) and $a.durationYears != null) ? ($a.annualPaymentPence * $a.durationYears) : undefined} })]; [$append($parcelActions, $agreementActions)])",
+      "items": [],
+      "annualAmountPence": "jsonata:($exists($.application.totalAnnualPaymentPence) and $.application.totalAnnualPaymentPence != null) ? $.application.totalAnnualPaymentPence : ($sum([$append([$reduce([$map([$.application.payments.parcel], function($p) { [$map([$p.actions], function($a) { $a.annualPaymentPence ?? 0 })] })], function($acc, $x) { [$append($acc, $x)] }, [])], [$map([$.application.payments.agreement], function($a) { $a.annualPaymentPence ?? 0 })])]) ?? 0)",
+      "totalAmountPence": "jsonata:($appParcels := [$.application.application.parcel]; $sum([$append([$reduce([$map([$.application.payments.parcel], function($p) { ($appParcel := $appParcels[sheetId = $p.sheetId and parcelId = $p.parcelId][0]; [$map([$p.actions], function($a) { ($appAction := [$appParcel.actions][code = $a.code][0]; $dur := ($exists($a.durationYears) and $a.durationYears != null) ? $a.durationYears : (($exists($appAction.durationYears) and $appAction.durationYears != null) ? $appAction.durationYears : 1); ($a.annualPaymentPence ?? 0) * $dur) })]) })], function($acc, $x) { [$append($acc, $x)] }, [])], [$map([$.application.payments.agreement], function($a) { ($a.annualPaymentPence ?? 0) * ($a.durationYears ?? 1) })])]) ?? 0)"
+    }
+  },
+  "states": {
+    "offered": {
+      "page": "offered",
+      "on": {
+        "accept": {
+          "target": "accepted",
+          "page": "accept",
+          "validation": {
+            "required": [
+              {
+                "name": "confirm",
+                "value": "confirmed",
+                "href": "#confirm",
+                "message": "Please agree with the Terms and Conditions"
+              }
+            ]
+          },
+          "processes": ["CALCULATE_FPTT_PAYMENT", "CREATE_AGREEMENT_PAYMENT"],
+          "values": {
+            "schemeCode": "$.agreement.schemeCode",
+            "name": "$.agreement.name",
+            "applicant": "$.agreement.applicant",
+            "application": "$.agreement.application",
+            "parcels": "$.agreement.parcels",
+            "actions": "$.outputs.CALCULATE_FPTT_PAYMENT.actions",
+            "items": "$.agreement.items",
+            "startDate": "$.outputs.CALCULATE_FPTT_PAYMENT.startDate",
+            "endDate": "$.outputs.CALCULATE_FPTT_PAYMENT.endDate",
+            "annualAmountPence": "$.outputs.CALCULATE_FPTT_PAYMENT.annualAmountPence",
+            "totalAmountPence": "$.outputs.CALCULATE_FPTT_PAYMENT.totalAmountPence",
+            "paymentSchedule": "$.outputs.CALCULATE_FPTT_PAYMENT.paymentSchedule"
+          }
+        },
+        "withdraw": {
+          "target": "withdrawn"
+        },
+        "cancel": {
+          "target": "cancelled"
+        }
+      }
+    },
+    "accepted": {
+      "page": "accepted",
+      "on": {
+        "terminate": {
+          "target": "terminated"
+        }
+      }
+    },
+    "withdrawn": {
+      "page": "withdrawn"
+    },
+    "cancelled": {
+      "page": "cancelled"
+    },
+    "terminated": {
+      "page": "terminated"
+    }
+  },
+  "pages": {
+    "document": {
+      "title": "Farm payments technical test agreement document",
+      "layout": "document",
+      "contents": true,
+      "print": true,
+      "watermarks": {
+        "offered": "DRAFT",
+        "withdrawn": "WITHDRAWN",
+        "cancelled": "CANCELLED",
+        "terminated": "TERMINATED"
+      },
+      "components": [
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "full",
+              "components": [
+                {
+                  "component": "notification-banner",
+                  "condition": "jsonata:$.agreement.state = 'offered'",
+                  "title": "This is a draft version of your agreement",
+                  "items": [
+                    {
+                      "component": "paragraph",
+                      "text": "You will receive the final agreement once you accept your agreement offer."
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "Your agreement will start on the first day of the month after you accept your offer."
+                    }
+                  ]
+                },
+                {
+                  "component": "notification-banner",
+                  "condition": "jsonata:$.agreement.state = 'withdrawn'",
+                  "title": "This agreement offer has been withdrawn."
+                },
+                {
+                  "component": "notification-banner",
+                  "condition": "jsonata:$.agreement.state = 'cancelled'",
+                  "title": "This agreement offer has been cancelled."
+                },
+                {
+                  "component": "notification-banner",
+                  "condition": "jsonata:$.agreement.state = 'terminated'",
+                  "title": "This agreement offer has been terminated."
+                },
+                {
+                  "component": "heading",
+                  "level": 1,
+                  "text": "Farm payments technical test agreement document"
+                },
+                {
+                  "component": "description-list",
+                  "classes": "govuk-body dataset-info",
+                  "condition": "jsonata:$.agreement.state in ['offered', 'withdrawn', 'cancelled']",
+                  "rows": [
+                    {
+                      "label": {
+                        "text": "Agreement holder:"
+                      },
+                      "value": {
+                        "text": "$.agreement.applicant.business.name"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "SBI:"
+                      },
+                      "value": {
+                        "text": "$.agreement.identifiers.sbi"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "Address:"
+                      },
+                      "value": {
+                        "text": "jsonata:$join([$.agreement.applicant.business.address.line1, $.agreement.applicant.business.address.line2, $.agreement.applicant.business.address.line3, $.agreement.applicant.business.address.line4, $.agreement.applicant.business.address.line5, $.agreement.applicant.business.address.street, $.agreement.applicant.business.address.city, $.agreement.applicant.business.address.postalCode][$ != null and $ != ''], ', ')"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "Agreement name:"
+                      },
+                      "value": {
+                        "text": "$.agreement.name"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "Agreement number:"
+                      },
+                      "value": {
+                        "text": "$.agreement.agreementNumber"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "Agreement start date:"
+                      },
+                      "value": {
+                        "text": "XXXXX"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "Agreement end date:"
+                      },
+                      "value": {
+                        "text": "XXXXX"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "component": "description-list",
+                  "classes": "govuk-body dataset-info",
+                  "condition": "jsonata:$.agreement.state in ['accepted', 'terminated']",
+                  "rows": [
+                    {
+                      "label": {
+                        "text": "Agreement holder:"
+                      },
+                      "value": {
+                        "text": "$.agreement.applicant.business.name"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "SBI:"
+                      },
+                      "value": {
+                        "text": "$.agreement.identifiers.sbi"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "Address:"
+                      },
+                      "value": {
+                        "text": "jsonata:$join([$.agreement.applicant.business.address.line1, $.agreement.applicant.business.address.line2, $.agreement.applicant.business.address.line3, $.agreement.applicant.business.address.line4, $.agreement.applicant.business.address.line5, $.agreement.applicant.business.address.street, $.agreement.applicant.business.address.city, $.agreement.applicant.business.address.postalCode][$ != null and $ != ''], ', ')"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "Agreement name:"
+                      },
+                      "value": {
+                        "text": "$.agreement.name"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "Agreement number:"
+                      },
+                      "value": {
+                        "text": "$.agreement.agreementNumber"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "Agreement start date:"
+                      },
+                      "value": {
+                        "text": "$.agreement.startDate",
+                        "format": "dateLong"
+                      }
+                    },
+                    {
+                      "label": {
+                        "text": "Agreement end date:"
+                      },
+                      "value": {
+                        "text": "$.agreement.endDate",
+                        "format": "dateLong"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sections": [
+        {
+          "id": "intro",
+          "title": "Introduction and overview",
+          "components": [
+            {
+              "component": "paragraph",
+              "text": "This is the Farm payments technical test (FPTT) agreement document, which describes the sum to be paid (the \"Grant\") to the agreement holder (\"you\") for delivering the FPTT action(s) you have chosen."
+            },
+            {
+              "component": "paragraph",
+              "text": "The FPTT \"Agreement\" comprises:"
+            },
+            {
+              "component": "unordered-list",
+              "items": [
+                {
+                  "text": "this FPTT agreement document (“Agreement Document”)"
+                },
+                {
+                  "text": "the FPTT terms and conditions (\"Terms and Conditions\"), which are applicable to the payment of the Grant"
+                },
+                {
+                  "text": "the FPTT actions you have chosen (“Actions”)"
+                }
+              ]
+            },
+            {
+              "component": "paragraph",
+              "text": "When you enter the Agreement, you are agreeing to the terms applicable to the payment of the Grant. You should review the mandatory requirements of your Agreement to make sure you understand the full extent of your obligations under the Agreement."
+            }
+          ]
+        },
+        {
+          "id": "parties",
+          "title": "Parties to the agreement",
+          "components": [
+            {
+              "component": "paragraph",
+              "text": "This Agreement is between:"
+            },
+            {
+              "component": "paragraph",
+              "items": [
+                {
+                  "text": "You, "
+                },
+                {
+                  "text": "$.agreement.applicant.business.name"
+                },
+                {
+                  "text": ", of "
+                },
+                {
+                  "text": "jsonata:$join([$.agreement.applicant.business.address.line1, $.agreement.applicant.business.address.line2, $.agreement.applicant.business.address.line3, $.agreement.applicant.business.address.line4, $.agreement.applicant.business.address.line5, $.agreement.applicant.business.address.street, $.agreement.applicant.business.address.city, $.agreement.applicant.business.address.postalCode][$ != null and $ != ''], ', ')"
+                },
+                {
+                  "text": " and the Rural Payments Agency (acting as a delivery body on behalf of the Department for Environment, Food and Rural Affairs), PO Box 324, Worksop, S95 1DF (\"us\", \"we\", \"our\")."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "land",
+          "title": "Land covered by the agreement",
+          "components": [
+            {
+              "component": "paragraph",
+              "text": "The \"Agreement Land\" comprises the following land parcels:"
+            },
+            {
+              "component": "table",
+              "classes": "govuk-table--small-text-until-tablet",
+              "head": [
+                {
+                  "text": "Parcel"
+                },
+                {
+                  "text": "Total parcel area (ha)"
+                }
+              ],
+              "rowsRef": "jsonata:[$map([$.agreement.parcels], function($p) { {'parcel': $p.sheetId & ' ' & $p.parcelId, 'area': ($exists($p.area.quantity) and $p.area.quantity != null) ? $round($p.area.quantity, 4) : ''} })]",
+              "rows": [
+                {
+                  "text": "@.parcel"
+                },
+                {
+                  "text": "@.area"
+                }
+              ]
+            },
+            {
+              "component": "paragraph",
+              "text": "The Terms and Conditions contain separate obligations in relation to the \"Agreement Land\"."
+            }
+          ]
+        },
+        {
+          "id": "actions",
+          "title": "Summary of actions",
+          "components": [
+            {
+              "component": "paragraph",
+              "text": "The following table sets out a summary of the Actions you have chosen and agree to complete under the Agreement. The Terms and Conditions and the Actions set out the accompanying obligations for the chosen Actions."
+            },
+            {
+              "component": "table",
+              "classes": "govuk-table--small-text-until-tablet table-bordered",
+              "head": [
+                {
+                  "text": "Parcel"
+                },
+                {
+                  "text": "Code"
+                },
+                {
+                  "text": "Action"
+                },
+                {
+                  "text": "Total parcel area (ha)"
+                },
+                {
+                  "text": "Start date"
+                },
+                {
+                  "text": "End date"
+                }
+              ],
+              "rowsRef": "jsonata:($isAccepted := $.agreement.state = 'accepted'; $fmtDate := function($d) { ($exists($d) and $d != null and $d != '') ? ($substring($d, 8, 2) & '/' & $substring($d, 5, 2) & '/' & $substring($d, 0, 4)) : '' }; $startDateText := $isAccepted ? $fmtDate($.agreement.startDate) : 'XXXXX'; $endDateText := $isAccepted ? $fmtDate($.agreement.endDate) : 'XXXXX'; $strip := function($code, $desc) { ($d := $desc ?? ''; $prefix := ($code ?? '') & ': '; $contains($d, $prefix) and $substringBefore($d, $prefix) = '' ? $substringAfter($d, $prefix) : $d) }; [$map([$.agreement.actions[$exists(parcel) and parcel != null]], function($a) { {'parcel': $replace($a.parcel, '-', ' '), 'code': $a.code ?? '', 'action': $strip($a.code, $a.description), 'quantity': $a.quantity ?? '', 'startDate': $startDateText, 'endDate': $endDateText} })])",
+              "rows": [
+                {
+                  "text": "@.parcel"
+                },
+                {
+                  "text": "@.code"
+                },
+                {
+                  "text": "@.action"
+                },
+                {
+                  "text": "@.quantity"
+                },
+                {
+                  "text": "@.startDate"
+                },
+                {
+                  "text": "@.endDate"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "payment",
+          "title": "Payments",
+          "components": [
+            {
+              "component": "paragraph",
+              "text": "Subject to you complying with your Agreement, the following table sets out a summary of:"
+            },
+            {
+              "component": "unordered-list",
+              "items": [
+                {
+                  "text": "the total payments for the Actions you have chosen and agree to complete under the Agreement"
+                },
+                {
+                  "text": "total payments for the duration of your agreement"
+                },
+                {
+                  "text": "the relevant additional payments"
+                }
+              ]
+            },
+            {
+              "component": "paragraph",
+              "text": "Under the Agreement, your annual payment value is paid in quarterly instalments. Your first payment may be a different amount due to the Rural Payments Agency rounding it up."
+            },
+            {
+              "component": "paragraph",
+              "text": "You’ll usually receive your first payment in the fourth month after your agreement’s start date."
+            },
+            {
+              "component": "paragraph",
+              "text": "These figures are correct at the Agreement start date and may vary as a result of the processes set out in the Terms and Conditions."
+            },
+            {
+              "component": "repeat",
+              "itemsRef": "jsonata:($gbp := function($p) { ($p % 100 = 0) ? ('£' & $formatNumber($p / 100, '#,##0')) : ('£' & $formatNumber($p / 100, '#,##0.00')) }; $strip := function($code, $desc) { ($d := $desc ?? ''; $prefix := ($code ?? '') & ': '; $contains($d, $prefix) and $substringBefore($d, $prefix) = '' ? $substringAfter($d, $prefix) : $d) }; $agItems := [$.agreement.actions[$not($exists(parcel)) or parcel = null]]; $rows := [$map($agItems, function($a) { {'code': $a.code ?? '', 'description': \"'\" & $strip($a.code, $a.description) & ':' & ($a.code ?? '') & \"'\", 'payment': $gbp($a.annualAmountPence ?? 0) & ' per agreement'} })]; [$count($rows) > 0 ? $sort($rows, function($l, $r) { $l.code > $r.code }) : []])",
+              "items": [
+                {
+                  "component": "paragraph",
+                  "text": "There is a payment of @.payment for action @.description."
+                }
+              ]
+            },
+            {
+              "component": "paragraph",
+              "condition": "jsonata:$count([$.agreement.actions[$not($exists(parcel)) or parcel = null]]) > 0",
+              "text": "You'll receive this payment if you are not already doing this action on another land parcel."
+            },
+            {
+              "component": "table",
+              "classes": "govuk-table--small-text-until-tablet table-bordered",
+              "head": [
+                {
+                  "text": "Action"
+                },
+                {
+                  "text": "Code"
+                },
+                {
+                  "text": "Annual payment rate"
+                },
+                {
+                  "text": "First payment"
+                },
+                {
+                  "text": "Subsequent payments"
+                },
+                {
+                  "text": "Annual payment value"
+                }
+              ],
+              "rowsRef": "jsonata:($gbp := function($p) { ($p % 100 = 0) ? ('£' & $formatNumber($p / 100, '#,##0')) : ('£' & $formatNumber($p / 100, '#,##0.00')) }; $strip := function($code, $desc) { ($d := $desc ?? ''; $prefix := ($code ?? '') & ': '; $contains($d, $prefix) and $substringBefore($d, $prefix) = '' ? $substringAfter($d, $prefix) : $d) }; $instalments := [$.agreement.paymentSchedule.instalments]; $firstInst := $instalments[0]; $subInst := $instalments[1]; $firstFor := function($a) { ($exists($firstInst) and $firstInst != null) ? ($sum([$firstInst.lineItems[actionId = $a.id].amountPence]) ?? 0) : ($ann := $a.annualAmountPence ?? 0; $dur := $a.durationYears ?? 1; $floor($ann / 4) + ($ann % 4) * $dur) }; $subFor := function($a) { ($exists($subInst) and $subInst != null) ? ($sum([$subInst.lineItems[actionId = $a.id].amountPence]) ?? 0) : $floor(($a.annualAmountPence ?? 0) / 4) }; $rawRows := [$map([$.agreement.actions], function($a) { ($isParcel := $exists($a.parcel) and $a.parcel != null; $first := $firstFor($a); $sub := $subFor($a); $ann := $a.annualAmountPence ?? 0; $unit := ($exists($a.unit) and $a.unit != null) ? $replace($a.unit, /s$/, '') : 'ha'; {'action': $isParcel ? ($a.description ?? '') : $strip($a.code, $a.description), 'code': $a.code ?? '', 'rate': $isParcel ? ($gbp($a.ratePence ?? 0) & ' per ' & $unit) : ($gbp($ann) & ' per agreement'), 'firstPence': $first, 'subsequentPence': $sub, 'annualPence': $ann, 'first': $gbp($first), 'subsequent': $gbp($sub), 'annual': $gbp($ann), 'isTotal': false}) })]; $sorted := [$count($rawRows) > 0 ? $sort($rawRows, function($l, $r) { $l.code > $r.code }) : []]; $totals := {'action': '', 'code': '', 'rate': '', 'first': $gbp($sum([$map($sorted, function($r) { $r.firstPence })]) ?? 0), 'subsequent': $gbp($sum([$map($sorted, function($r) { $r.subsequentPence })]) ?? 0), 'annual': $gbp($sum([$map($sorted, function($r) { $r.annualPence })]) ?? 0), 'isTotal': true}; [$append($sorted, [$totals])])",
+              "rows": [
+                {
+                  "text": "@.action"
+                },
+                {
+                  "text": "@.code"
+                },
+                {
+                  "text": "@.rate"
+                },
+                {
+                  "text": "@.first",
+                  "classes": "jsonata:@.isTotal ? 'govuk-!-font-weight-bold' : ''"
+                },
+                {
+                  "text": "@.subsequent",
+                  "classes": "jsonata:@.isTotal ? 'govuk-!-font-weight-bold' : ''"
+                },
+                {
+                  "text": "@.annual",
+                  "classes": "jsonata:@.isTotal ? 'govuk-!-font-weight-bold' : ''"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "schedule",
+          "title": "Agreement duration",
+          "components": [
+            {
+              "component": "paragraph",
+              "text": "The Agreement will start on the Agreement start date and end on the Agreement end date, subject to the provisions for early termination set out in the Terms and Conditions."
+            },
+            {
+              "component": "description-list",
+              "classes": "govuk-body dataset-info dataset-info--nowrap-labels",
+              "condition": "jsonata:$.agreement.state in ['offered', 'withdrawn', 'cancelled']",
+              "rows": [
+                {
+                  "label": {
+                    "text": "Agreement start date:"
+                  },
+                  "value": {
+                    "text": "XXXXX"
+                  }
+                },
+                {
+                  "label": {
+                    "text": "Agreement end date:"
+                  },
+                  "value": {
+                    "text": "XXXXX"
+                  }
+                }
+              ]
+            },
+            {
+              "component": "description-list",
+              "classes": "govuk-body dataset-info dataset-info--nowrap-labels",
+              "condition": "jsonata:$.agreement.state in ['accepted', 'terminated']",
+              "rows": [
+                {
+                  "label": {
+                    "text": "Agreement start date:"
+                  },
+                  "value": {
+                    "text": "$.agreement.startDate",
+                    "format": "dateLong"
+                  }
+                },
+                {
+                  "label": {
+                    "text": "Agreement end date:"
+                  },
+                  "value": {
+                    "text": "$.agreement.endDate",
+                    "format": "dateLong"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "signature",
+          "title": "Electronic signature",
+          "components": [
+            {
+              "component": "paragraph",
+              "condition": "jsonata:$.agreement.state in ['offered', 'withdrawn', 'cancelled']",
+              "text": "The Agreement comprising this Agreement Document, the Terms and Conditions and the Actions has been accepted by XXXXX – XXXXX"
+            },
+            {
+              "component": "paragraph",
+              "condition": "jsonata:$.agreement.state = 'accepted'",
+              "items": [
+                {
+                  "text": "The Agreement comprising this Agreement Document, the Terms and Conditions and the Actions has been accepted by "
+                },
+                {
+                  "text": "jsonata:$join([$.agreement.applicant.customer.name.title, $.agreement.applicant.customer.name.first, $.agreement.applicant.customer.name.middle, $.agreement.applicant.customer.name.last][$ != null and $ != ''], ' ')"
+                },
+                {
+                  "text": " – "
+                },
+                {
+                  "text": "$.agreement.applicant.business.name"
+                },
+                {
+                  "text": " on "
+                },
+                {
+                  "text": "$.agreement.acceptedAt",
+                  "format": "dateLong"
+                }
+              ]
+            },
+            {
+              "component": "paragraph",
+              "condition": "jsonata:$.agreement.state = 'terminated'",
+              "items": [
+                {
+                  "text": "The Agreement comprising this Agreement Document, the Terms and Conditions and the Actions has been accepted by "
+                },
+                {
+                  "text": "jsonata:$join([$.agreement.applicant.customer.name.title, $.agreement.applicant.customer.name.first, $.agreement.applicant.customer.name.middle, $.agreement.applicant.customer.name.last][$ != null and $ != ''], ' ')"
+                },
+                {
+                  "text": " – "
+                },
+                {
+                  "text": "$.agreement.applicant.business.name"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "protection",
+          "title": "Data protection",
+          "components": [
+            {
+              "component": "paragraph",
+              "text": "The Department for Environment, Food and Rural Affairs (Defra) is the data controller for personal data you give to Rural Payments Agency (RPA). For information on how we handle personal data go to Condition 16 of the Terms and Conditions."
+            }
+          ]
+        }
+      ]
+    },
+    "offered": {
+      "title": "Review your agreement offer",
+      "components": [
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "two-thirds",
+              "components": [
+                {
+                  "component": "heading",
+                  "level": 1,
+                  "text": "Review your agreement offer"
+                },
+                {
+                  "component": "paragraph",
+                  "text": "If you accept this agreement offer, the resulting agreement will be between Defra and:"
+                },
+                {
+                  "component": "paragraph",
+                  "items": [
+                    {
+                      "text": "$.agreement.applicant.business.name"
+                    },
+                    {
+                      "component": "line-break"
+                    },
+                    {
+                      "text": "jsonata:$join([$.agreement.applicant.business.address.line1, $.agreement.applicant.business.address.line2, $.agreement.applicant.business.address.line3, $.agreement.applicant.business.address.line4, $.agreement.applicant.business.address.line5, $.agreement.applicant.business.address.street, $.agreement.applicant.business.address.city, $.agreement.applicant.business.address.postalCode][$ != null and $ != ''], ', ')"
+                    },
+                    {
+                      "component": "line-break"
+                    },
+                    {
+                      "text": "SBI: "
+                    },
+                    {
+                      "text": "$.agreement.identifiers.sbi"
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "text": "Your agreement will start on the first day of the month after you accept this offer."
+                },
+                {
+                  "component": "paragraph",
+                  "text": "The rules which apply to your agreement, which you must follow when you enter your agreement, are set out in:"
+                },
+                {
+                  "component": "unordered-list",
+                  "items": [
+                    {
+                      "component": "url",
+                      "href": "/farm-payments/terms-and-conditions",
+                      "rootRelative": true,
+                      "text": "Farm payments technical test terms and conditions (opens in new tab)",
+                      "classes": "govuk-link",
+                      "target": "_blank",
+                      "rel": "noopener noreferrer"
+                    },
+                    {
+                      "component": "url",
+                      "href": "/farm-payments/fptt-information",
+                      "rootRelative": true,
+                      "text": "Farm payments technical test information (opens in new tab)",
+                      "classes": "govuk-link",
+                      "target": "_blank",
+                      "rel": "noopener noreferrer"
+                    },
+                    {
+                      "component": "url",
+                      "href": "/farm-payments/fptt-actions",
+                      "rootRelative": true,
+                      "text": "Farm payments technical test actions (opens in new tab)",
+                      "classes": "govuk-link",
+                      "target": "_blank",
+                      "rel": "noopener noreferrer"
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "items": [
+                    {
+                      "component": "url",
+                      "href": {
+                        "urlTemplate": "/agreements/{agreementNumber}/document",
+                        "params": {
+                          "agreementNumber": "$.agreement.agreementNumber"
+                        }
+                      },
+                      "text": "View a printable version of your draft agreement (opens in new tab)",
+                      "classes": "govuk-link",
+                      "target": "_blank"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "full",
+              "components": [
+                {
+                  "component": "heading",
+                  "level": 2,
+                  "text": "Actions"
+                },
+                {
+                  "component": "table",
+                  "classes": "govuk-table--small-text-until-tablet table-bordered",
+                  "head": [
+                    {
+                      "text": "Action"
+                    },
+                    {
+                      "text": "Code"
+                    },
+                    {
+                      "text": "Land parcel"
+                    },
+                    {
+                      "text": "Quantity (ha)"
+                    },
+                    {
+                      "text": "Duration"
+                    }
+                  ],
+                  "rowsRef": "jsonata:($strip := function($code, $desc) { ($d := $desc ?? ''; $prefix := ($code ?? '') & ': '; $contains($d, $prefix) and $substringBefore($d, $prefix) = '' ? $substringAfter($d, $prefix) : $d) }; [$map([$.agreement.actions[$exists(parcel) and parcel != null]], function($a) { ($years := $a.durationYears ?? 0; {'action': $strip($a.code, $a.description), 'code': $a.code ?? '', 'parcel': $replace($a.parcel, '-', ' '), 'quantity': ($exists($a.quantity) and $a.quantity != null) ? $round($a.quantity, 4) : 0, 'duration': $years & ($years = 1 ? ' year' : ' years')}) })])",
+                  "rows": [
+                    {
+                      "text": "@.action"
+                    },
+                    {
+                      "text": "@.code"
+                    },
+                    {
+                      "text": "@.parcel"
+                    },
+                    {
+                      "text": "@.quantity"
+                    },
+                    {
+                      "text": "@.duration"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "two-thirds",
+              "components": [
+                {
+                  "component": "heading",
+                  "level": 2,
+                  "text": "Payments"
+                },
+                {
+                  "component": "paragraph",
+                  "classes": "govuk-body govuk-!-font-size-19",
+                  "text": "If you accept this agreement offer, you will receive the following payments for each action."
+                },
+                {
+                  "component": "paragraph",
+                  "classes": "govuk-body govuk-!-font-size-19",
+                  "text": "You will receive your payments in 4 instalments. Your first payment may be a different amount due to the Rural Payments Agency rounding it up. Your other 3 payments are evenly split."
+                },
+                {
+                  "component": "paragraph",
+                  "classes": "govuk-body govuk-!-font-size-19",
+                  "text": "You will usually receive your first payment in the fourth month after your agreement's start date."
+                },
+                {
+                  "component": "repeat",
+                  "itemsRef": "jsonata:($gbp := function($p) { ($p % 100 = 0) ? ('£' & $formatNumber($p / 100, '#,##0')) : ('£' & $formatNumber($p / 100, '#,##0.00')) }; $strip := function($code, $desc) { ($d := $desc ?? ''; $prefix := ($code ?? '') & ': '; $contains($d, $prefix) and $substringBefore($d, $prefix) = '' ? $substringAfter($d, $prefix) : $d) }; $agItems := [$.agreement.actions[$not($exists(parcel)) or parcel = null]]; $rows := [$map($agItems, function($a) { {'code': $a.code ?? '', 'description': \"'\" & $strip($a.code, $a.description) & ':' & ($a.code ?? '') & \"'\", 'payment': $gbp($a.annualAmountPence ?? 0) & ' per agreement'} })]; [$count($rows) > 0 ? $sort($rows, function($l, $r) { $l.code > $r.code }) : []])",
+                  "beforeContent": [
+                    {
+                      "component": "heading",
+                      "level": 3,
+                      "size": "s",
+                      "text": "Additional yearly payments"
+                    }
+                  ],
+                  "items": [
+                    {
+                      "component": "paragraph",
+                      "text": "There is a payment of @.payment per year for action @.description."
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "condition": "jsonata:$count([$.agreement.actions[$not($exists(parcel)) or parcel = null]]) > 0",
+                  "text": "You will receive this payment if you are not already doing this action on another land parcel."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "full",
+              "components": [
+                {
+                  "component": "table",
+                  "classes": "govuk-table--small-text-until-tablet table-bordered",
+                  "head": [
+                    {
+                      "text": "Action"
+                    },
+                    {
+                      "text": "Code"
+                    },
+                    {
+                      "text": "Annual payment rate"
+                    },
+                    {
+                      "text": "First payment"
+                    },
+                    {
+                      "text": "Subsequent payments"
+                    },
+                    {
+                      "text": "Annual payment value"
+                    }
+                  ],
+                  "rowsRef": "jsonata:($gbp := function($p) { ($p % 100 = 0) ? ('£' & $formatNumber($p / 100, '#,##0')) : ('£' & $formatNumber($p / 100, '#,##0.00')) }; $strip := function($code, $desc) { ($d := $desc ?? ''; $prefix := ($code ?? '') & ': '; $contains($d, $prefix) and $substringBefore($d, $prefix) = '' ? $substringAfter($d, $prefix) : $d) }; $instalments := [$.agreement.paymentSchedule.instalments]; $firstInst := $instalments[0]; $subInst := $instalments[1]; $firstFor := function($a) { ($exists($firstInst) and $firstInst != null) ? ($sum([$firstInst.lineItems[actionId = $a.id].amountPence]) ?? 0) : ($ann := $a.annualAmountPence ?? 0; $dur := $a.durationYears ?? 1; $floor($ann / 4) + ($ann % 4) * $dur) }; $subFor := function($a) { ($exists($subInst) and $subInst != null) ? ($sum([$subInst.lineItems[actionId = $a.id].amountPence]) ?? 0) : $floor(($a.annualAmountPence ?? 0) / 4) }; $rawRows := [$map([$.agreement.actions], function($a) { ($isParcel := $exists($a.parcel) and $a.parcel != null; $first := $firstFor($a); $sub := $subFor($a); $ann := $a.annualAmountPence ?? 0; $unit := ($exists($a.unit) and $a.unit != null) ? $replace($a.unit, /s$/, '') : 'ha'; {'action': $isParcel ? ($a.description ?? '') : $strip($a.code, $a.description), 'code': $a.code ?? '', 'rate': $isParcel ? ($gbp($a.ratePence ?? 0) & ' per ' & $unit) : ($gbp($ann) & ' per agreement'), 'firstPence': $first, 'subsequentPence': $sub, 'annualPence': $ann, 'first': $gbp($first), 'subsequent': $gbp($sub), 'annual': $gbp($ann), 'isTotal': false}) })]; $sorted := [$count($rawRows) > 0 ? $sort($rawRows, function($l, $r) { $l.code > $r.code }) : []]; $totals := {'action': '', 'code': '', 'rate': '', 'first': $gbp($sum([$map($sorted, function($r) { $r.firstPence })]) ?? 0), 'subsequent': $gbp($sum([$map($sorted, function($r) { $r.subsequentPence })]) ?? 0), 'annual': $gbp($sum([$map($sorted, function($r) { $r.annualPence })]) ?? 0), 'isTotal': true}; [$append($sorted, [$totals])])",
+                  "rows": [
+                    {
+                      "text": "@.action"
+                    },
+                    {
+                      "text": "@.code"
+                    },
+                    {
+                      "text": "@.rate"
+                    },
+                    {
+                      "text": "@.first",
+                      "classes": "jsonata:@.isTotal ? 'govuk-!-font-weight-bold' : ''"
+                    },
+                    {
+                      "text": "@.subsequent",
+                      "classes": "jsonata:@.isTotal ? 'govuk-!-font-weight-bold' : ''"
+                    },
+                    {
+                      "text": "@.annual",
+                      "classes": "jsonata:@.isTotal ? 'govuk-!-font-weight-bold' : ''"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "two-thirds",
+              "components": [
+                {
+                  "component": "container",
+                  "classes": "app-contact-panel",
+                  "items": [
+                    {
+                      "component": "heading",
+                      "level": 2,
+                      "size": "m",
+                      "id": "amend-agreement-offer-heading",
+                      "text": "If you need to amend your agreement offer"
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "Contact the Rural Payments Agency (RPA) to explain:"
+                    },
+                    {
+                      "component": "unordered-list",
+                      "items": [
+                        {
+                          "text": "the changes you want to make"
+                        },
+                        {
+                          "text": "why you want to make the changes"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "text": "Telephone: 020 8026 2395"
+                        },
+                        {
+                          "component": "line-break"
+                        },
+                        {
+                          "text": "Email: "
+                        },
+                        {
+                          "component": "url",
+                          "href": "mailto:farmpayments@rpa.gov.uk",
+                          "text": "farmpayments@rpa.gov.uk",
+                          "classes": "govuk-link"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "component": "button",
+                  "action": "accept",
+                  "text": "Continue"
+                },
+                {
+                  "component": "details",
+                  "summaryItems": [
+                    {
+                      "text": "If you need to make an update"
+                    }
+                  ],
+                  "items": [
+                    {
+                      "component": "paragraph",
+                      "text": "Contact the Rural Payments Agency (RPA) to update your offer."
+                    },
+                    {
+                      "component": "unordered-list",
+                      "classes": "govuk-list",
+                      "items": [
+                        {
+                          "text": "Telephone: 020 8026 2395"
+                        },
+                        {
+                          "text": "Monday to Friday, 8:30am to 5pm (except bank holidays)"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "component": "url",
+                          "href": "https://www.gov.uk/call-charges",
+                          "text": "Find out about call charges (opens in new tab)",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "text": "Email: "
+                        },
+                        {
+                          "component": "url",
+                          "href": "mailto:farmpayments@rpa.gov.uk",
+                          "text": "farmpayments@rpa.gov.uk",
+                          "classes": "govuk-link"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "The RPA responds to email queries within 10 working days."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accept": {
+      "title": "Accept your agreement offer",
+      "backLink": {
+        "text": "Back",
+        "href": "/agreements/current"
+      },
+      "components": [
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "two-thirds",
+              "components": [
+                {
+                  "component": "heading",
+                  "level": 1,
+                  "text": "Accept your agreement offer"
+                },
+                {
+                  "component": "paragraph",
+                  "text": "Your agreement will consist of the:"
+                },
+                {
+                  "component": "unordered-list",
+                  "items": [
+                    {
+                      "text": "agreement document"
+                    },
+                    {
+                      "component": "url",
+                      "href": "/farm-payments/terms-and-conditions",
+                      "rootRelative": true,
+                      "text": "Farm payments technical test terms and conditions (opens in new tab)",
+                      "classes": "govuk-link",
+                      "target": "_blank",
+                      "rel": "noopener noreferrer"
+                    },
+                    {
+                      "text": "actions you have selected"
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "text": "By accepting this offer, you confirm on your own behalf or, where applicable, on behalf of the agreement holder, that:"
+                },
+                {
+                  "component": "unordered-list",
+                  "items": [
+                    {
+                      "text": "you will comply with the obligations under your agreement"
+                    },
+                    {
+                      "text": "the information you gave and the declarations you made in your application remain true and accurate to the best of your knowledge and belief"
+                    },
+                    {
+                      "text": "you have full capacity and authority to enter into the agreement"
+                    },
+                    {
+                      "text": "you are not aware of any circumstances which would render you ineligible or otherwise prevent you from complying with your obligations under the agreement"
+                    },
+                    {
+                      "text": "your obligations under the agreement do not and will not duplicate or conflict in whole or in part with any other legal or contractual obligations you are subject to"
+                    },
+                    {
+                      "text": "you will at all times comply with all relevant law (as defined in the Farm payments technical test terms and conditions) in the performance of your obligations under the agreement"
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "text": "Check the Farm payments technical test terms and conditions to understand what can happen if you deliberately give wrong or incomplete information, or do not report changes as soon as possible."
+                },
+                {
+                  "component": "paragraph",
+                  "text": "In addition to the confirmations above, if you are accepting this offer on behalf of the agreement holder, you confirm you are duly authorised and have the capacity to:"
+                },
+                {
+                  "component": "unordered-list",
+                  "items": [
+                    {
+                      "text": "accept this agreement on the agreement holder's behalf"
+                    },
+                    {
+                      "text": "enter into the agreement on the agreement holder's behalf"
+                    }
+                  ]
+                },
+                {
+                  "component": "form",
+                  "action": "accept",
+                  "components": [
+                    {
+                      "component": "checkboxes",
+                      "idPrefix": "confirm",
+                      "name": "confirm",
+                      "items": [
+                        {
+                          "value": "confirmed",
+                          "text": "I confirm I have read the information in this section and accept this agreement offer. I accept it either on my own or my organisation's behalf, or as someone duly authorised to act on behalf of the agreement holder."
+                        }
+                      ]
+                    },
+                    {
+                      "component": "button",
+                      "text": "Accept offer"
+                    }
+                  ]
+                },
+                {
+                  "component": "details",
+                  "summaryItems": [
+                    {
+                      "text": "If you need to make an update"
+                    }
+                  ],
+                  "items": [
+                    {
+                      "component": "paragraph",
+                      "text": "Contact the Rural Payments Agency (RPA) by phone or email for help and support."
+                    },
+                    {
+                      "component": "unordered-list",
+                      "classes": "govuk-list",
+                      "items": [
+                        {
+                          "text": "Telephone: 020 8026 2395"
+                        },
+                        {
+                          "text": "Monday to Friday, 8:30am to 5pm (except bank holidays)"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "component": "url",
+                          "href": "https://www.gov.uk/call-charges",
+                          "text": "Find out about call charges (opens in new tab)",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "text": "Email: "
+                        },
+                        {
+                          "component": "url",
+                          "href": "mailto:farmpayments@rpa.gov.uk",
+                          "text": "farmpayments@rpa.gov.uk",
+                          "classes": "govuk-link"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "The RPA responds to email queries within 10 working days."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accepted": {
+      "title": "Offer accepted",
+      "components": [
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "two-thirds",
+              "components": [
+                {
+                  "component": "panel",
+                  "title": "Agreement offer accepted",
+                  "items": [
+                    {
+                      "text": "The start date for this agreement is"
+                    },
+                    {
+                      "component": "line-break"
+                    },
+                    {
+                      "text": "$.agreement.startDate",
+                      "format": "dateLong"
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "text": "Your agreement number is $.agreement.agreementNumber."
+                },
+                {
+                  "component": "conditional",
+                  "condition": "jsonata:($codes := $append([$.agreement.application.rulesCalculations.caveats.code], [$.agreement.application.consentObjects.code]); ('hefer-consent-required' in $codes) and $not('ne-consent-required' in $codes))",
+                  "whenTrue": [
+                    {
+                      "component": "heading",
+                      "level": 2,
+                      "size": "m",
+                      "text": "You must get an SFI Historic Environment Farm Environment Record (SFI HEFER) from Historic England"
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "This is because you are applying for actions on land with historic or archaeological features. You must do this before you do your selected SFI actions on this land."
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "component": "url",
+                          "href": "/farm-payments/fptt-information#sec-5-check-if-your-land-is-eligible-for-FPTT-actions",
+                          "rootRelative": true,
+                          "text": "Read the guidance on land with historic or archaeological features (opens in new tab)",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        },
+                        {
+                          "text": " to find out what a HEFER is and how to request one."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "component": "conditional",
+                  "condition": "jsonata:($codes := $append([$.agreement.application.rulesCalculations.caveats.code], [$.agreement.application.consentObjects.code]); ('ne-consent-required' in $codes) and $not('hefer-consent-required' in $codes))",
+                  "whenTrue": [
+                    {
+                      "component": "heading",
+                      "level": 2,
+                      "size": "m",
+                      "text": "You must have SSSI consent"
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "You are applying for actions on land that's a site of special scientific interest (SSSI). You must get SSSI consent from Natural England."
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "component": "url",
+                          "href": "/farm-payments/fptt-information#sec-10-get-all-necessary-regulatory-consents-permissions-and-licences-in-place",
+                          "rootRelative": true,
+                          "text": "Read the guidance on SSSI consent (opens in new tab).",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "component": "conditional",
+                  "condition": "jsonata:($codes := $append([$.agreement.application.rulesCalculations.caveats.code], [$.agreement.application.consentObjects.code]); ('hefer-consent-required' in $codes) and ('ne-consent-required' in $codes))",
+                  "whenTrue": [
+                    {
+                      "component": "heading",
+                      "level": 2,
+                      "size": "m",
+                      "text": "You must get consent to do your actions"
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "You are applying for actions on land that's a site of special scientific interest (SSSI) and land with historic or archaeological features."
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "Before starting your actions, you must get:"
+                    },
+                    {
+                      "component": "unordered-list",
+                      "items": [
+                        {
+                          "component": "container",
+                          "items": [
+                            {
+                              "text": "a "
+                            },
+                            {
+                              "component": "url",
+                              "href": "/farm-payments/fptt-information#sec-5-check-if-your-land-is-eligible-for-FPTT-actions",
+                              "rootRelative": true,
+                              "text": "Historic Environment Farm Environment Record (HEFER) (opens in new tab)",
+                              "classes": "govuk-link",
+                              "target": "_blank",
+                              "rel": "noopener noreferrer"
+                            },
+                            {
+                              "text": " from Historic England"
+                            }
+                          ]
+                        },
+                        {
+                          "component": "container",
+                          "items": [
+                            {
+                              "component": "url",
+                              "href": "/farm-payments/fptt-information#sec-10-get-all-necessary-regulatory-consents-permissions-and-licences-in-place",
+                              "rootRelative": true,
+                              "text": "SSSI consent (opens in new tab)",
+                              "classes": "govuk-link",
+                              "target": "_blank",
+                              "rel": "noopener noreferrer"
+                            },
+                            {
+                              "text": " from Natural England"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "component": "heading",
+                  "level": 2,
+                  "size": "m",
+                  "condition": "jsonata:($codes := $append([$.agreement.application.rulesCalculations.caveats.code], [$.agreement.application.consentObjects.code]); ('hefer-consent-required' in $codes) or ('ne-consent-required' in $codes))",
+                  "text": "What you've agreed"
+                },
+                {
+                  "component": "paragraph",
+                  "text": "You can view:"
+                },
+                {
+                  "component": "unordered-list",
+                  "items": [
+                    {
+                      "component": "container",
+                      "items": [
+                        {
+                          "text": "your "
+                        },
+                        {
+                          "component": "url",
+                          "href": {
+                            "urlTemplate": "/agreements/{agreementNumber}/document",
+                            "params": {
+                              "agreementNumber": "$.agreement.agreementNumber"
+                            }
+                          },
+                          "text": "agreement document",
+                          "classes": "govuk-link"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "container",
+                      "items": [
+                        {
+                          "text": "the "
+                        },
+                        {
+                          "component": "url",
+                          "href": "/farm-payments/terms-and-conditions",
+                          "rootRelative": true,
+                          "text": "Farm payments technical test terms and conditions (opens in new tab)",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "text": "To check what you must do to get paid for your selected actions, read:"
+                },
+                {
+                  "component": "unordered-list",
+                  "items": [
+                    {
+                      "component": "container",
+                      "items": [
+                        {
+                          "text": "the "
+                        },
+                        {
+                          "component": "url",
+                          "href": "/farm-payments/fptt-information",
+                          "rootRelative": true,
+                          "text": "Farm payments technical test information (opens in new tab)",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "container",
+                      "items": [
+                        {
+                          "text": "the "
+                        },
+                        {
+                          "component": "url",
+                          "href": "/farm-payments/fptt-actions",
+                          "rootRelative": true,
+                          "text": "Farm payments technical test actions (opens in new tab)",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "condition": "jsonata:($exists($.agreement.paymentSchedule.instalments[0].dueDate) and $.agreement.paymentSchedule.instalments[0].dueDate != null) or ($exists($.agreement.startDate) and $.agreement.startDate != null)",
+                  "text": "jsonata:($months := ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']; $due := $.agreement.paymentSchedule.instalments[0].dueDate; $label := ($exists($due) and $due != null) ? ($months[$number($substring($due, 5, 2)) - 1] & ' ' & $substring($due, 0, 4)) : ($sy := $number($substring($.agreement.startDate, 0, 4)); $sm := $number($substring($.agreement.startDate, 5, 2)) + 3; $m := $sm > 12 ? ($sm - 12) : $sm; $y := $sm > 12 ? ($sy + 1) : $sy; $months[$m - 1] & ' ' & $string($y)); 'You will receive your first payment for these actions in ' & $label & '.')"
+                },
+                {
+                  "component": "heading",
+                  "level": 2,
+                  "size": "m",
+                  "text": "If you need to end your agreement early"
+                },
+                {
+                  "component": "paragraph",
+                  "text": "Contact the Rural Payments Agency (RPA) by phone or email."
+                },
+                {
+                  "component": "unordered-list",
+                  "classes": "govuk-list",
+                  "items": [
+                    {
+                      "text": "Telephone: 020 8026 2395"
+                    },
+                    {
+                      "text": "Monday to Friday, 8:30am to 5pm (except bank holidays)"
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "items": [
+                    {
+                      "component": "url",
+                      "href": "https://www.gov.uk/call-charges",
+                      "text": "Find out about call charges (opens in new tab)",
+                      "classes": "govuk-link",
+                      "target": "_blank",
+                      "rel": "noopener noreferrer"
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "items": [
+                    {
+                      "text": "Email: "
+                    },
+                    {
+                      "component": "url",
+                      "href": "mailto:farmpayments@rpa.gov.uk",
+                      "text": "farmpayments@rpa.gov.uk",
+                      "classes": "govuk-link"
+                    }
+                  ]
+                },
+                {
+                  "component": "details",
+                  "summaryItems": [
+                    {
+                      "text": "If you need help"
+                    }
+                  ],
+                  "items": [
+                    {
+                      "component": "paragraph",
+                      "text": "You can contact the Rural Payments Agency (RPA) by phone or email for help and support."
+                    },
+                    {
+                      "component": "unordered-list",
+                      "classes": "govuk-list",
+                      "items": [
+                        {
+                          "text": "Telephone: 020 8026 2395"
+                        },
+                        {
+                          "text": "Monday to Friday, 8:30am to 5pm (except bank holidays)"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "component": "url",
+                          "href": "https://www.gov.uk/call-charges",
+                          "text": "Find out about call charges (opens in new tab)",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "text": "Email: "
+                        },
+                        {
+                          "component": "url",
+                          "href": "mailto:farmpayments@rpa.gov.uk",
+                          "text": "farmpayments@rpa.gov.uk",
+                          "classes": "govuk-link"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "The RPA responds to email queries within 10 working days."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "withdrawn": {
+      "title": "You have requested an update to your offer",
+      "components": [
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "two-thirds",
+              "components": [
+                {
+                  "component": "heading",
+                  "level": 1,
+                  "size": "l",
+                  "text": "You have requested an update to your offer"
+                },
+                {
+                  "component": "paragraph",
+                  "text": "Your funding offer is currently being updated."
+                },
+                {
+                  "component": "paragraph",
+                  "text": "Defra will email you when it is ready for you to review."
+                },
+                {
+                  "component": "details",
+                  "summaryItems": [
+                    {
+                      "text": "If you need help"
+                    }
+                  ],
+                  "items": [
+                    {
+                      "component": "paragraph",
+                      "text": "You can contact the Rural Payments Agency (RPA) by phone or email for help and support."
+                    },
+                    {
+                      "component": "unordered-list",
+                      "classes": "govuk-list",
+                      "items": [
+                        {
+                          "text": "Telephone: 020 8026 2395"
+                        },
+                        {
+                          "text": "Monday to Friday, 8:30am to 5pm (except bank holidays)"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "component": "url",
+                          "href": "https://www.gov.uk/call-charges",
+                          "text": "Find out about call charges (opens in new tab)",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "text": "Email: "
+                        },
+                        {
+                          "component": "url",
+                          "href": "mailto:farmpayments@rpa.gov.uk",
+                          "text": "farmpayments@rpa.gov.uk",
+                          "classes": "govuk-link"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "The RPA responds to email queries within 10 working days."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "cancelled": {
+      "title": "You have requested an update to your offer",
+      "components": [
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "two-thirds",
+              "components": [
+                {
+                  "component": "heading",
+                  "level": 1,
+                  "size": "l",
+                  "text": "You have requested an update to your offer"
+                },
+                {
+                  "component": "paragraph",
+                  "text": "Your funding offer is currently being updated."
+                },
+                {
+                  "component": "paragraph",
+                  "text": "Defra will email you when it is ready for you to review."
+                },
+                {
+                  "component": "details",
+                  "summaryItems": [
+                    {
+                      "text": "If you need help"
+                    }
+                  ],
+                  "items": [
+                    {
+                      "component": "paragraph",
+                      "text": "You can contact the Rural Payments Agency (RPA) by phone or email for help and support."
+                    },
+                    {
+                      "component": "unordered-list",
+                      "classes": "govuk-list",
+                      "items": [
+                        {
+                          "text": "Telephone: 020 8026 2395"
+                        },
+                        {
+                          "text": "Monday to Friday, 8:30am to 5pm (except bank holidays)"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "component": "url",
+                          "href": "https://www.gov.uk/call-charges",
+                          "text": "Find out about call charges (opens in new tab)",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "text": "Email: "
+                        },
+                        {
+                          "component": "url",
+                          "href": "mailto:farmpayments@rpa.gov.uk",
+                          "text": "farmpayments@rpa.gov.uk",
+                          "classes": "govuk-link"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "The RPA responds to email queries within 10 working days."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "terminated": {
+      "title": "Agreement ended",
+      "components": [
+        {
+          "component": "grid-row",
+          "components": [
+            {
+              "component": "grid-column",
+              "width": "two-thirds",
+              "components": [
+                {
+                  "component": "panel",
+                  "title": "Agreement ended",
+                  "items": [
+                    {
+                      "text": "This agreement ended early on"
+                    },
+                    {
+                      "component": "line-break"
+                    },
+                    {
+                      "text": "$.agreement.updatedAt",
+                      "format": "dateLong"
+                    }
+                  ]
+                },
+                {
+                  "component": "paragraph",
+                  "text": "The Rural Payments Agency (RPA) have written to you to confirm why and when the agreement ended."
+                },
+                {
+                  "component": "details",
+                  "summaryItems": [
+                    {
+                      "text": "If you need help"
+                    }
+                  ],
+                  "items": [
+                    {
+                      "component": "paragraph",
+                      "text": "You can contact the Rural Payments Agency (RPA) by phone or email for help and support."
+                    },
+                    {
+                      "component": "unordered-list",
+                      "classes": "govuk-list",
+                      "items": [
+                        {
+                          "text": "Telephone: 020 8026 2395"
+                        },
+                        {
+                          "text": "Monday to Friday, 8:30am to 5pm (except bank holidays)"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "component": "url",
+                          "href": "https://www.gov.uk/call-charges",
+                          "text": "Find out about call charges (opens in new tab)",
+                          "classes": "govuk-link",
+                          "target": "_blank",
+                          "rel": "noopener noreferrer"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "items": [
+                        {
+                          "text": "Email: "
+                        },
+                        {
+                          "component": "url",
+                          "href": "mailto:farmpayments@rpa.gov.uk",
+                          "text": "farmpayments@rpa.gov.uk",
+                          "classes": "govuk-link"
+                        }
+                      ]
+                    },
+                    {
+                      "component": "paragraph",
+                      "text": "The RPA responds to email queries within 10 working days."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
