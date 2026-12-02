@@ -1,4 +1,4 @@
-import { AUDIT_TYPE } from "../../events/event-audit.js";
+import { isAuditTarget } from "../../events/event-audit.js";
 
 // Interim: EVENT-RECORDS records an event's owner at write time; delete this then.
 
@@ -23,10 +23,5 @@ export const resolveRecordRef = (data) =>
   RULES.reduce((found, rule) => found ?? fromPair(data, rule), null) ??
   fromSource(data);
 
-const isAuditRow = (detail) => detail.type === AUDIT_TYPE;
-
-export const recordRefOf = (detail) =>
-  isAuditRow(detail) ? null : resolveRecordRef(detail.payload?.data);
-
-export const searchRefOf = (detail) =>
-  isAuditRow(detail) ? null : detail.segregationRef;
+export const recordRefOf = ({ target, event }) =>
+  isAuditTarget(target) ? null : resolveRecordRef(event.data);

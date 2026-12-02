@@ -50,7 +50,14 @@ const notPurgeable = (status) => {
 const purgeGasEvent = async (box, id, { actor, reasonCode, note }, session) => {
   const source = GAS_BOXES[box];
 
-  if (await source.purge(id, { by: actor, reasonCode, note, session })) {
+  if (
+    await source.purge(id, {
+      by: actor,
+      reasonCode,
+      note: note ?? null,
+      session,
+    })
+  ) {
     return;
   }
 

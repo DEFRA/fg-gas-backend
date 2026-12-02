@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   eventRowSchema,
-  eventRowWithAttemptsSchema,
   eventSourceErrorSchema,
 } from "./events-shared.schema.js";
 
@@ -14,27 +13,9 @@ const ticketEvent = {
   status: "DEAD_LETTER",
   statusLabel: "Dead letter",
   statusRole: "error",
-  statusRetrying: false,
   createdAt: "2026-06-16T10:00:00.000Z",
   latency: null,
   latencyTitle: "Queued to delivered to SNS",
-};
-
-const {
-  latency: _latency,
-  latencyTitle: _latencyTitle,
-  ...baseEvent
-} = ticketEvent;
-
-const singleRowEvent = {
-  ...baseEvent,
-  attempts: "5/5",
-  targetTopic: "gas__sns__update_case_status_fifo.fifo",
-  lastError: {
-    name: "ClaimExpired",
-    message: "claim expired before completion",
-    at: "2026-06-16T10:16:05.000Z",
-  },
 };
 
 const validRow = (overrides) =>
@@ -94,97 +75,5 @@ describe("eventSourceErrorSchema", () => {
 
   it("requires a hop", () => {
     expect(eventSourceErrorSchema.validate({}).error).toBeDefined();
-  });
-});
-
-describe("eventRowWithAttemptsSchema lastError", () => {
-  const withLastError = (lastError) =>
-    eventRowWithAttemptsSchema.validate({ ...singleRowEvent, lastError });
-
-  it("accepts a null lastError", () => {
-    expect(withLastError(null).error).toBeUndefined();
-  });
-
-  it("accepts a lastError with a null at", () => {
-    expect(
-      withLastError({ name: "Error", message: "boom", at: null }).error,
-    ).toBeUndefined();
-  });
-
-  it("accepts an empty message", () => {
-    expect(
-      withLastError({
-        name: "Error",
-        message: "",
-        at: "2026-06-16T10:16:05.000Z",
-      }).error,
-    ).toBeUndefined();
-  });
-
-  it("rejects a lastError missing its name", () => {
-    expect(
-      withLastError({ message: "boom", at: "2026-06-16T10:16:05.000Z" }).error,
-    ).toBeDefined();
-  });
-
-  it("rejects an extra key such as a stack", () => {
-    expect(
-      withLastError({
-        name: "Error",
-        message: "boom",
-        at: "2026-06-16T10:16:05.000Z",
-        stack: "SECRET",
-      }).error,
-    ).toBeDefined();
-  });
-
-  it("rejects a single row with no lastError key at all", () => {
-    const { lastError, ...withoutLastError } = singleRowEvent;
-
-    expect(
-      eventRowWithAttemptsSchema.validate(withoutLastError).error,
-    ).toBeDefined();
-  });
-});
-
-describe("eventRowWithAttemptsSchema", () => {
-  it("accepts the single-row shape the detail carries", () => {
-    expect(
-      eventRowWithAttemptsSchema.validate(singleRowEvent).error,
-    ).toBeUndefined();
-  });
-
-  it("rejects a numeric attempts", () => {
-    expect(
-      eventRowWithAttemptsSchema.validate({ ...singleRowEvent, attempts: 5 })
-        .error,
-    ).toBeDefined();
-  });
-
-  it("accepts a redriven row with 0 attempts", () => {
-    expect(
-      eventRowWithAttemptsSchema.validate({
-        ...singleRowEvent,
-        attempts: "0/5",
-        status: "RESUBMITTED",
-      }).error,
-    ).toBeUndefined();
-  });
-
-  it("accepts a null targetTopic on an inbox row", () => {
-    expect(
-      eventRowWithAttemptsSchema.validate({
-        ...singleRowEvent,
-        box: "inbox",
-        targetTopic: null,
-      }).error,
-    ).toBeUndefined();
-  });
-
-  it("rejects the list's latency", () => {
-    expect(
-      eventRowWithAttemptsSchema.validate({ ...singleRowEvent, latency: null })
-        .error,
-    ).toBeDefined();
   });
 });

@@ -1,3 +1,4 @@
+import { config } from "../common/config.js";
 import { registerDefinitionStore } from "../common/config-broker/definition-stores.js";
 import { registerExploreSource } from "../common/explore-sources/registry.js";
 import { registerInternalCommandHandler } from "../common/internal-command-handlers.js";
@@ -7,6 +8,10 @@ import { isGasManagedAgreementGrant } from "./services/agreement-ownership.js";
 import { findStoredVersions } from "./repositories/agreement-definition.repository.js";
 import { storeAgreementDefinition } from "./use-cases/store-agreement-definition.js";
 import { getAgreementByNumberRoute } from "./routes/get-agreement-by-number.route.js";
+import {
+  importLegacyAgreementsRoute,
+  isLegacyAgreementImportConfigured,
+} from "./routes/import-legacy-agreements.route.js";
 import { getCurrentAgreementRoute } from "./routes/get-current-agreement.route.js";
 import { invokeAgreementActionRoute } from "./routes/invoke-agreement-action.route.js";
 import { prepareAgreementActionRoute } from "./routes/prepare-agreement-action.route.js";
@@ -43,5 +48,9 @@ export const agreements = {
       prepareAgreementActionRoute,
       invokeAgreementActionRoute,
     ]);
+
+    if (isLegacyAgreementImportConfigured(config.legacyAgreementImport)) {
+      server.route(importLegacyAgreementsRoute);
+    }
   },
 };

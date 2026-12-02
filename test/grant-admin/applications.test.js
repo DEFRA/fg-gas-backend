@@ -511,6 +511,7 @@ describe("the operator on the existing event routes", () => {
     type: "cloud.defra.local.fg-cw-backend.case.status.updated",
     source: "CW",
     segregationRef: "ref-1-woodland",
+    eventType: "CaseStatusUpdated",
     status: "COMPLETED",
     completionAttempts: 1,
     eventTime: minute(1),
@@ -534,14 +535,13 @@ describe("the operator on the existing event routes", () => {
       code: "woodland",
       ref: "ref-1",
     });
-    expect(detail.searchRef).toBe("ref-1-woodland");
 
     const [row] = await auditRows("VIEW_EVENT");
     expect(row.event.user).toBe(`AAD/${OID}`);
     expect(row.event.security.pmccode).toBe("0706");
   });
 
-  it("gives no record but keeps the searchRef when the application is missing", async () => {
+  it("gives no record when the application is missing", async () => {
     const doc = anInboxDoc({ caseRef: "ref-9", workflowCode: "woodland" });
     await inbox.insertOne(doc);
 
@@ -550,7 +550,6 @@ describe("the operator on the existing event routes", () => {
     );
 
     expect(detail.record).toBeNull();
-    expect(detail.searchRef).toBe("ref-1-woodland");
 
     const [row] = await auditRows("VIEW_EVENT");
     expect(row.event.user).toBeUndefined();

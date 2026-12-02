@@ -126,42 +126,11 @@ describe("editPayloadUseCase gas", () => {
     expect(editGasInbox).toHaveBeenCalledWith(ID, {
       revision: 0,
       event: EDITED_EVENT,
-      original: STORED_EVENT,
       by: "donatas",
       note: NOTE,
       session: SESSION,
     });
     expect(editCwPayload).not.toHaveBeenCalled();
-  });
-
-  it("keeps no original once the row has been edited", async () => {
-    findEditableGasInbox.mockResolvedValue(
-      aStoredRow({
-        payloadRevision: 2,
-        lastEdit: { at: "t", by: "a", note: "n" },
-      }),
-    );
-    editGasInbox.mockResolvedValue(true);
-
-    await call({ revision: 2 });
-
-    expect(editGasInbox).toHaveBeenCalledWith(
-      ID,
-      expect.objectContaining({ original: undefined }),
-    );
-  });
-
-  // A purge or a redrive moves the revision on without an edit.
-  it("keeps the original on a first edit past revision 0", async () => {
-    findEditableGasInbox.mockResolvedValue(aStoredRow({ payloadRevision: 1 }));
-    editGasInbox.mockResolvedValue(true);
-
-    await call({ revision: 1 });
-
-    expect(editGasInbox).toHaveBeenCalledWith(
-      ID,
-      expect.objectContaining({ original: STORED_EVENT }),
-    );
   });
 
   it("answers with the new revision and the changed paths", async () => {
@@ -198,7 +167,7 @@ describe("editPayloadUseCase gas", () => {
     expect(result.beforeHash).toBe(result.afterHash);
     expect(editGasInbox).toHaveBeenCalledWith(
       ID,
-      expect.objectContaining({ event: untouched, original: stored }),
+      expect.objectContaining({ event: untouched }),
     );
   });
 

@@ -25,7 +25,9 @@ describe("fifo-lock.repository", () => {
     db.collection.mockReturnValue({
       updateOne,
     });
-    await setFifoLock(ACTOR, "1234");
+    updateOne.mockResolvedValue({ upsertedCount: 1, modifiedCount: 0 });
+    const acquired = await setFifoLock(ACTOR, "1234");
+    expect(acquired).toBe(true);
     expect(updateOne).toHaveBeenCalledWith(
       { locked: false, segregationRef: "1234", actor: ACTOR },
       {
@@ -34,8 +36,57 @@ describe("fifo-lock.repository", () => {
           locked: true,
         },
       },
-      { upsert: true, returnDocument: "after" },
+      { upsert: true },
     );
+  });
+
+  it("acquires an existing free lock", async () => {
+    db.collection.mockReturnValue({
+      updateOne: vi
+        .fn()
+        .mockResolvedValue({ upsertedCount: 0, modifiedCount: 1 }),
+    });
+    expect(await setFifoLock(ACTOR, "1234")).toBe(true);
+  });
+
+  it("does not acquire when nothing was modified or upserted", async () => {
+    db.collection.mockReturnValue({
+      updateOne: vi
+        .fn()
+        .mockResolvedValue({ upsertedCount: 0, modifiedCount: 0 }),
+    });
+    expect(await setFifoLock(ACTOR, "1234")).toBe(false);
+  });
+
+  it("does not acquire when another worker holds the lock", async () => {
+    const error = Object.assign(new Error("E11000 duplicate key error"), {
+      code: 11000,
+      keyPattern: { segregationRef: 1, actor: 1 },
+      keyValue: { segregationRef: "1234", actor: ACTOR },
+    });
+    db.collection.mockReturnValue({
+      updateOne: vi.fn().mockRejectedValue(error),
+    });
+    expect(await setFifoLock(ACTOR, "1234")).toBe(false);
+  });
+
+  it("rethrows a duplicate key error on another index", async () => {
+    const error = Object.assign(new Error("E11000 duplicate key error"), {
+      code: 11000,
+      keyPattern: { _id: 1 },
+    });
+    db.collection.mockReturnValue({
+      updateOne: vi.fn().mockRejectedValue(error),
+    });
+    await expect(setFifoLock(ACTOR, "1234")).rejects.toBe(error);
+  });
+
+  it("rethrows other errors", async () => {
+    const error = Object.assign(new Error("not primary"), { code: 10107 });
+    db.collection.mockReturnValue({
+      updateOne: vi.fn().mockRejectedValue(error),
+    });
+    await expect(setFifoLock(ACTOR, "1234")).rejects.toBe(error);
   });
 
   it("should getFifoLocks", async () => {

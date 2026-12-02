@@ -41,20 +41,15 @@ const anInboxDoc = (overrides = {}) => ({
   type: "cloud.defra.local.fg-cw-backend.case.status.updated",
   source: "CW",
   segregationRef: "GLD-9B2-BWS-detail",
+  eventType: "CaseStatusUpdated",
   status: "COMPLETED",
   completionAttempts: 3,
   eventTime: "2026-06-16T10:00:00.000Z",
   publicationDate: "2026-06-16T10:00:01.000Z",
-  lastResubmissionDate: "2026-06-16T10:05:00.000Z",
   completionDate: "2026-06-16T10:06:00.000Z",
   traceparent: TRACEPARENT,
-  lastError: {
-    name: "TypeError",
-    message: "boom",
-    at: "2026-06-16T10:05:00.000Z",
-  },
+  lastError: { name: "TypeError", message: "boom" },
   claimedBy: "SECRET-CLAIM-TOKEN",
-  claimedAt: new Date("2026-06-16T10:04:00.000Z"),
   claimExpiresAt: new Date("2099-01-01T00:00:00.000Z"),
   event: {
     id: "evt-detail-1",
@@ -69,14 +64,13 @@ const anOutboxDoc = (overrides = {}) => ({
   target:
     "arn:aws:sns:eu-west-2:000000000000:gas__sns__create_new_case_fifo.fifo",
   segregationRef: "GLD-9B2-BWS-detail",
+  eventType: "CreateCase",
   status: "COMPLETED",
   completionAttempts: 1,
   publicationDate: new Date("2026-06-16T10:00:00.000Z"),
-  lastResubmissionDate: null,
   completionDate: "2026-06-16T10:06:00.000Z",
   lastError: null,
   claimedBy: "SECRET-CLAIM-TOKEN",
-  claimedAt: null,
   claimExpiresAt: null,
   event: {
     id: "evt-detail-2",
@@ -92,17 +86,18 @@ const aCwInboxDetail = () => ({
   messageId: "cw-msg-1",
   type: "cloud.defra.local.fg-gas-backend.case.create.new",
   source: "GAS",
-  segregationRef: "CW-SEG-1",
+  eventType: "CreateCase",
   status: "DEAD_LETTER",
   completionAttempts: 7,
   maxAttempts: 7,
+  payloadRevision: 0,
+  payloadIsPlainJson: true,
+  purgeDeletionDate: null,
+  history: [],
   traceparent: TRACEPARENT,
   eventTime: "2026-06-16T09:00:00.000Z",
   publicationDate: "2026-06-16T09:00:01.000Z",
-  lastResubmissionDate: "2026-06-16T09:05:00.000Z",
   completionDate: null,
-  lastError: { name: "ClaimExpired", message: "expired", at: null },
-  claimedAt: null,
   claimExpiresAt: null,
   event: { id: "cw-evt-1", data: { caseRef: "CASE-REF-1" } },
 });
@@ -178,32 +173,15 @@ describe("GET /grant-admin/events/{service}/{box}/{id}", () => {
       const detail = await detailOf("gas", "inbox", doc._id.toHexString());
 
       expect(detail).toMatchObject({
-        service: "gas",
-        box: "inbox",
-        id: doc._id.toHexString(),
         eventId: "msg-detail-1",
-        type: "case.status.updated",
-        targetTopic: null,
-        segregationRef: "GLD-9B2-BWS-detail",
+        eventType: "CaseStatusUpdated",
         status: "COMPLETED",
         statusLabel: "Completed",
         statusRole: "success",
-        statusRetrying: false,
         attempts: `3/${GAS_MAX_ATTEMPTS}`,
         traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
         createdAt: "2026-06-16T10:00:01.000Z",
-        completionDate: "2026-06-16T10:06:00.000Z",
       });
-      expect(detail.lastError.name).toBe("TypeError");
-    });
-
-    it("carries the error key a list of the same error filters by", async () => {
-      const doc = anInboxDoc({ errorKey: "No error recorded" });
-      await inbox.insertOne(doc);
-
-      const detail = await detailOf("gas", "inbox", doc._id.toHexString());
-
-      expect(detail.errorKey).toBe("No error recorded");
     });
 
     it("carries no latency - that column is the list's alone", async () => {
@@ -228,31 +206,23 @@ describe("GET /grant-admin/events/{service}/{box}/{id}", () => {
 
     it("names an unattributed redrive System, leaving the document's null alone", async () => {
       const doc = anInboxDoc({
-        lastRedrive: { at: "2026-06-16T11:05:00.000Z", by: null },
+        history: [
+          { kind: "redriven", at: "2026-06-16T11:05:00.000Z", by: null },
+        ],
       });
       await inbox.insertOne(doc);
 
       const detail = await detailOf("gas", "inbox", doc._id.toHexString());
 
-      expect(detail.lastRedrive).toEqual({
+      expect(detail.history[1]).toEqual({
+        kind: "redriven",
         at: "2026-06-16T11:05:00.000Z",
         by: "System",
       });
 
       const stored = await inbox.findOne({ _id: doc._id });
 
-      expect(stored.lastRedrive.by).toBeNull();
-    });
-
-    it("returns a named operator exactly as it was recorded", async () => {
-      const doc = anInboxDoc({
-        lastRedrive: { at: "2026-06-16T11:05:00.000Z", by: "Ada Lovelace" },
-      });
-      await inbox.insertOne(doc);
-
-      const detail = await detailOf("gas", "inbox", doc._id.toHexString());
-
-      expect(detail.lastRedrive.by).toBe("Ada Lovelace");
+      expect(stored.history[0].by).toBeNull();
     });
 
     it("never returns the claim token", async () => {
@@ -263,51 +233,6 @@ describe("GET /grant-admin/events/{service}/{box}/{id}", () => {
 
       expect(detail).not.toHaveProperty("claimedBy");
       expect(JSON.stringify(detail)).not.toContain("SECRET-CLAIM-TOKEN");
-    });
-
-    it("returns the event id and the lifecycle dates", async () => {
-      const doc = anInboxDoc();
-      await inbox.insertOne(doc);
-
-      const detail = await detailOf("gas", "inbox", doc._id.toHexString());
-
-      expect(detail).not.toHaveProperty("messageId");
-      expect(detail.eventId).toBe("msg-detail-1");
-      expect(detail.completionDate).toBe("2026-06-16T10:06:00.000Z");
-      expect(detail.lastResubmissionDate).toBe("2026-06-16T10:05:00.000Z");
-    });
-
-    it("returns the topic name on `targetTopic` and no raw ARN", async () => {
-      const doc = anOutboxDoc();
-      await outbox.insertOne(doc);
-
-      const detail = await detailOf("gas", "outbox", doc._id.toHexString());
-
-      expect(detail.targetTopic).toBe("gas__sns__create_new_case_fifo.fifo");
-      expect(detail).not.toHaveProperty("targetRaw");
-      expect(detail.payload).toEqual(doc.event);
-    });
-
-    it("carries the segregationRef on an outbox row", async () => {
-      const doc = anOutboxDoc();
-      await outbox.insertOne(doc);
-
-      const detail = await detailOf("gas", "outbox", doc._id.toHexString());
-
-      expect(eventDetailResponseSchema.validate(detail).error).toBeUndefined();
-      expect(detail.segregationRef).toBe("GLD-9B2-BWS-detail");
-    });
-
-    it("carries a null segregationRef on an outbox row that stored none", async () => {
-      const { segregationRef: _dropped, ...doc } = anOutboxDoc({
-        status: "DEAD_LETTER",
-      });
-      await outbox.insertOne(doc);
-
-      const detail = await detailOf("gas", "outbox", doc._id.toHexString());
-
-      expect(eventDetailResponseSchema.validate(detail).error).toBeUndefined();
-      expect(detail.segregationRef).toBeNull();
     });
 
     it("writes an audit outbox event recording the access", async () => {
@@ -358,24 +283,18 @@ describe("GET /grant-admin/events/{service}/{box}/{id}", () => {
 
     it("returns a normalised detail carrying the caseworking payload", async () => {
       await setCwStub({
-        inbox: {
-          detail: { ...aCwInboxDetail(), errorKey: "Status <v> unknown" },
-        },
+        inbox: { detail: aCwInboxDetail() },
       });
 
       const detail = await detailOf("caseworking", "inbox", UNKNOWN_ID);
 
       expect(eventDetailResponseSchema.validate(detail).error).toBeUndefined();
-      expect(detail.errorKey).toBe("Status <v> unknown");
       expect(detail).toMatchObject({
-        service: "caseworking",
-        box: "inbox",
-        id: UNKNOWN_ID,
         eventId: "cw-msg-1",
+        eventType: "CreateCase",
         status: "DEAD_LETTER",
         statusLabel: "Dead letter",
         statusRole: "error",
-        statusRetrying: false,
         attempts: "7/7",
       });
       expect(detail.payload).toEqual({
@@ -464,92 +383,94 @@ describe("GET /grant-admin/events/{service}/{box}/{id} traceId", () => {
   });
 });
 
-describe("GET /grant-admin/events/{service}/{box}/{id} attemptHistory", () => {
-  const anEntry = (message) => ({
-    at: "2026-06-16T10:05:00.000Z",
+describe("GET /grant-admin/events/{service}/{box}/{id} history", () => {
+  const anAttempt = (minute, message) => ({
+    kind: "attempt",
+    at: `2026-06-16T10:0${minute}:00.000Z`,
     name: "TypeError",
     message,
-    stack: null,
+    stack: "Error: boom\n    at handler (/app/src/x.js:1:1)",
   });
 
-  it("is [] for a GAS row written before attempt history existed", async () => {
-    const doc = anInboxDoc();
-    await inbox.insertOne(doc);
+  const history = [
+    anAttempt(1, "one"),
+    { kind: "dead-lettered", at: "2026-06-16T10:01:00.000Z" },
+    {
+      kind: "payload-edited",
+      at: "2026-06-16T10:02:00.000Z",
+      by: "Ada Lovelace",
+      note: "typo",
+      before: { id: "evt-0" },
+    },
+    { kind: "redriven", at: "2026-06-16T10:03:00.000Z", by: "Ada Lovelace" },
+    anAttempt(4, "two"),
+  ];
 
-    const detail = await detailOf("gas", "inbox", doc._id.toHexString());
+  const served = (event) => [
+    { ...anAttempt(4, "two"), number: 2 },
+    history[3],
+    { ...history[2], after: event },
+    history[1],
+    { ...anAttempt(1, "one"), number: 1 },
+  ];
 
-    expect(detail.attemptHistory).toEqual([]);
-    expect(eventDetailResponseSchema.validate(detail).error).toBeUndefined();
-  });
+  it.each([
+    ["inbox", () => inbox, anInboxDoc, "2026-06-16T10:00:01.000Z"],
+    ["outbox", () => outbox, anOutboxDoc, "2026-06-16T10:00:00.000Z"],
+  ])(
+    "serves a GAS %s row's, newest first, from receipt to delivery",
+    async (box, collectionOf, aDoc, receivedAt) => {
+      const doc = aDoc({ history });
+      await collectionOf().insertOne(doc);
 
-  it("returns a stored GAS inbox history oldest first", async () => {
-    const attemptHistory = [anEntry("one"), anEntry("two")];
-    const doc = anInboxDoc({ attemptHistory });
-    await inbox.insertOne(doc);
+      const detail = await detailOf("gas", box, doc._id.toHexString());
 
-    const detail = await detailOf("gas", "inbox", doc._id.toHexString());
+      expect(detail.history).toEqual([
+        { kind: "delivered", at: "2026-06-16T10:06:00.000Z" },
+        ...served(doc.event),
+        { kind: "received", at: receivedAt },
+      ]);
+      expect(eventDetailResponseSchema.validate(detail).error).toBeUndefined();
+    },
+  );
 
-    expect(detail.attemptHistory).toEqual(attemptHistory);
-    expect(eventDetailResponseSchema.validate(detail).error).toBeUndefined();
-  });
-
-  it("returns a stored GAS outbox history", async () => {
-    const attemptHistory = [anEntry("outbox-one")];
-    const doc = anOutboxDoc({ attemptHistory });
-    await outbox.insertOne(doc);
-
-    const detail = await detailOf("gas", "outbox", doc._id.toHexString());
-
-    expect(detail.attemptHistory).toEqual(attemptHistory);
-  });
-
-  it("serves an attempt's stack, and still drops anything undeclared", async () => {
-    const stack = "Error: boom\n    at handler (/app/src/x.js:1:1)";
-    const doc = anInboxDoc({
-      attemptHistory: [
-        { ...anEntry("one"), stack, claimedBy: "SECRET-CLAIM-TOKEN" },
-      ],
-      lastError: {
-        name: "TypeError",
-        message: "boom",
-        at: "2026-06-16T10:16:05.000Z",
-        stack: "LAST-ERROR-STACK",
-      },
-    });
-    await inbox.insertOne(doc);
-
-    const { payload } = await getEvent("gas", "inbox", doc._id.toHexString());
-
-    expect(Object.keys(payload.attemptHistory[0])).toEqual([
-      "at",
-      "name",
-      "message",
-      "stack",
-    ]);
-    expect(payload.attemptHistory[0].stack).toBe(stack);
-    expect(Object.keys(payload.lastError)).toEqual(["name", "message", "at"]);
-    expect(JSON.stringify(payload)).not.toContain("LAST-ERROR-STACK");
-    expect(JSON.stringify(payload)).not.toContain("SECRET-CLAIM-TOKEN");
-  });
-
-  it("passes a Caseworking history straight through", async () => {
-    const attemptHistory = [anEntry("cw-one"), anEntry("cw-two")];
-    await setCwStub({
-      inbox: { detail: { ...aCwInboxDetail(), attemptHistory } },
-    });
+  it("serves a Caseworking row's the same way", async () => {
+    const cwDoc = { ...aCwInboxDetail(), history };
+    await setCwStub({ inbox: { detail: cwDoc } });
 
     const detail = await detailOf("caseworking", "inbox", UNKNOWN_ID);
 
-    expect(detail.attemptHistory).toEqual(attemptHistory);
+    expect(detail.history).toEqual([
+      ...served(cwDoc.event),
+      { kind: "received", at: "2026-06-16T09:00:01.000Z" },
+    ]);
     expect(eventDetailResponseSchema.validate(detail).error).toBeUndefined();
   });
 
-  it("is [] for a Caseworking row that has none", async () => {
+  it("serves a row whose entries hold a field this version does not name", async () => {
+    const stored = history.map((entry) => ({ ...entry, extra: "STORED-ONLY" }));
+    const doc = anInboxDoc({ history: stored });
+    await inbox.insertOne(doc);
+    await setCwStub({
+      inbox: { detail: { ...aCwInboxDetail(), history: stored } },
+    });
+
+    const gas = await detailOf("gas", "inbox", doc._id.toHexString());
+    const cw = await detailOf("caseworking", "inbox", UNKNOWN_ID);
+
+    expect(gas.history.slice(1, -1)).toEqual(served(doc.event));
+    expect(cw.history.slice(0, -1)).toEqual(served(aCwInboxDetail().event));
+    expect(JSON.stringify([gas, cw])).not.toContain("STORED-ONLY");
+  });
+
+  it("is the receipt alone for a row nothing has happened to", async () => {
     await setCwStub({ inbox: { detail: aCwInboxDetail() } });
 
     const detail = await detailOf("caseworking", "inbox", UNKNOWN_ID);
 
-    expect(detail.attemptHistory).toEqual([]);
+    expect(detail.history).toEqual([
+      { kind: "received", at: "2026-06-16T09:00:01.000Z" },
+    ]);
   });
 });
 

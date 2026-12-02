@@ -9,11 +9,11 @@ import {
   editConflict,
   editFailureReason,
   editRefusal,
-  payloadRevisionOf,
   staleEdit,
 } from "../../events/event-edit.js";
 import { REDRIVABLE_STATUSES } from "../../events/event-redrive.js";
 import { payloadChanges, payloadHash } from "../../events/payload-changes.js";
+import { payloadRevisionOf } from "../../events/payload-revision.js";
 import {
   editPayloadById as editGasInbox,
   findEditableById as findEditableGasInbox,
@@ -103,7 +103,7 @@ const changesTo = (stored, payload) => {
 };
 
 // Read first, in the transaction: the stored payload is what the changed paths
-// and the kept original come from. The fenced write still decides a race.
+// come from. The fenced write still decides a race.
 const editGasEvent = async (box, id, edit, session) => {
   const { actor, payload, note, revision } = edit;
   const source = GAS_BOXES[box];
@@ -112,7 +112,6 @@ const editGasEvent = async (box, id, edit, session) => {
   const edited = await source.edit(id, {
     revision,
     event: payload,
-    original: stored.lastEdit ? undefined : stored.event,
     by: actor,
     note,
     session,

@@ -56,8 +56,8 @@ export class InboxSubscriber {
   }
 
   async processWithLock(claimToken, segregationRef) {
-    const lock = await setFifoLock(InboxSubscriber.ACTOR, segregationRef);
-    if (!lock.upsertedCount && !lock.modifiedCount) {
+    const acquired = await setFifoLock(InboxSubscriber.ACTOR, segregationRef);
+    if (!acquired) {
       logger.info(
         `Inbox Unable to process lock for segregationRef ${segregationRef}`,
       );
