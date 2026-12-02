@@ -4,6 +4,7 @@ import { config } from "../../common/config.js";
 import { logger } from "../../common/logger.js";
 import { withTransaction } from "../../common/with-transaction.js";
 import {
+  findAgreementNumberBySourceIdentity,
   findStoredAgreement,
   insertImportedAgreement,
 } from "../repositories/legacy-agreement-import.repository.js";
@@ -73,44 +74,51 @@ const withoutMarker = (current) => {
   return unmarked;
 };
 
-// Already imported identically: skip. Anything else under that number: leave
-// it alone and report a conflict.
-const classify = async (documents, session) => {
-  const stored = await findStoredAgreement(documents.current._id, session);
+const isIdentical = (stored, documents) =>
+  Boolean(stored.current) &&
+  isDeepStrictEqual(
+    toPlain(withoutMarker(stored.current)),
+    documents.current,
+  ) &&
+  isDeepStrictEqual(toPlain(stored.versions), documents.versions);
 
-  if (!stored.current && stored.versions.length === 0) {
-    return "ready";
+// Already imported identically: skip. Anything else under that number, or
+// another Agreement holding its clientRef: leave it alone and report a
+// conflict.
+const classify = async (documents, session) => {
+  const { _id, code, clientRef } = documents.current;
+  const stored = await findStoredAgreement(_id, session);
+
+  if (stored.current || stored.versions.length > 0) {
+    return isIdentical(stored, documents)
+      ? { outcome: "skipped" }
+      : {
+          outcome: "conflict",
+          reason: "a different Agreement with this number is already in GAS",
+        };
   }
 
-  const identical =
-    stored.current &&
-    isDeepStrictEqual(
-      toPlain(withoutMarker(stored.current)),
-      documents.current,
-    ) &&
-    isDeepStrictEqual(toPlain(stored.versions), documents.versions);
-
-  return identical ? "skipped" : "conflict";
+  const holder = await findAgreementNumberBySourceIdentity(
+    { code, clientRef },
+    session,
+  );
+  return holder
+    ? { outcome: "conflict", reason: `${holder} in GAS has the same clientRef` }
+    : { outcome: "ready" };
 };
 
 const assess = async (record, options) => {
-  const agreementNumber = record.agreement.agreementNumber;
-
   try {
     const documents = await prepare({ record, ...options });
-    const outcome = await classify(documents);
     return {
-      agreementNumber,
+      agreementNumber: documents.current._id,
       record,
       documents,
-      outcome,
-      ...(outcome === "conflict" && {
-        reason: "a different Agreement with this number is already in GAS",
-      }),
+      ...(await classify(documents)),
     };
   } catch (error) {
     return {
-      agreementNumber,
+      agreementNumber: record?.agreement?.agreementNumber,
       record,
       outcome: "failed",
       reason: error.message,
@@ -118,10 +126,31 @@ const assess = async (record, options) => {
   }
 };
 
+// GAS holds one Agreement per code and clientRef, so two source records
+// sharing one cannot both be imported.
+const withSharedClientRefs = (results) => {
+  const counts = new Map();
+  for (const { documents } of results) {
+    const clientRef = documents?.current.clientRef;
+    counts.set(clientRef, (counts.get(clientRef) ?? 0) + 1);
+  }
+  return results.map((result) =>
+    result.outcome === "ready" &&
+    counts.get(result.documents.current.clientRef) > 1
+      ? {
+          ...result,
+          outcome: "conflict",
+          reason: "another legacy Agreement has the same clientRef",
+        }
+      : result,
+  );
+};
+
 const write = async (results, marker) =>
   withTransaction(async (session) => {
     for (const { documents } of results) {
-      if ((await classify(documents, session)) !== "ready") {
+      const { outcome } = await classify(documents, session);
+      if (outcome !== "ready") {
         throw Boom.conflict(
           `${documents.current._id} changed in GAS during the import`,
         );
@@ -136,13 +165,22 @@ const write = async (results, marker) =>
     }
   });
 
-const summariseSource = ({ versions, grant }) => ({
-  state: versions.at(-1).status,
-  versions: versions.length,
-  claimId: versions.at(-1).claimId ?? grant.claimId,
-});
+// Guarded: a malformed record is already reported as failed and must not
+// stop the report.
+const summariseSource = (record) => {
+  const versions = Array.isArray(record?.versions) ? record.versions : [];
+  const latest = versions.at(-1);
+  return {
+    state: latest?.status,
+    versions: versions.length,
+    claimId: latest?.claimId ?? record?.grant?.claimId,
+  };
+};
 
 const summariseGas = async (agreementNumber) => {
+  if (!agreementNumber) {
+    return null;
+  }
   const { current, versions } = await findStoredAgreement(agreementNumber);
   return current
     ? {
@@ -191,9 +229,11 @@ export const importLegacyAgreementsUseCase = async ({ code, importedBy }) => {
     configVersion,
     resolution: "exact",
   });
-  const results = await Promise.all(
-    records.map((record) =>
-      assess(record, { code, configVersion, agreementDefinition }),
+  const results = withSharedClientRefs(
+    await Promise.all(
+      records.map((record) =>
+        assess(record, { code, configVersion, agreementDefinition }),
+      ),
     ),
   );
   const blocked = results.some(({ outcome }) =>

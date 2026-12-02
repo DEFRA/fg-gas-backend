@@ -43,7 +43,7 @@ describe("mapLegacyAgreement", () => {
       clientRef: "client-ref-1",
       configVersion: CONFIG_VERSION,
       correlationId: "correlation-1",
-      identifiers: { sbi: "106284736", frn: "1102838829", crn: "1100000001" },
+      identifiers: { sbi: "900000001", frn: "1102838829", crn: "9000000001" },
       schemeCode: "SFI",
       name: "Test Farm FPTT",
       startDate: "2026-01-01",
@@ -147,6 +147,36 @@ describe("mapLegacyAgreement", () => {
     ]);
     expect(snapshot.paymentSchedule).toBeUndefined();
     expect(snapshot.acceptedAt).toBeUndefined();
+  });
+
+  it("keeps only the applicant fields an Agreement holds", () => {
+    const record = acceptedRecord();
+    // As the legacy store keeps it: an _id on every nested part.
+    record.versions[1].applicant = {
+      _id: "applicant-id",
+      business: {
+        _id: "business-id",
+        name: "Test Farm",
+        email: { address: "farm@example.test" },
+        address: { _id: "address-id", line1: "1 Farm Lane", city: "Leeds" },
+      },
+      customer: {
+        _id: "customer-id",
+        name: { _id: "name-id", first: "Ted", last: "Farmer" },
+      },
+    };
+
+    const { snapshot } = mapLegacyAgreement(record, CONFIG_VERSION).at(-1);
+
+    const expected = {
+      business: {
+        name: "Test Farm",
+        address: { line1: "1 Farm Lane", city: "Leeds" },
+      },
+      customer: { name: { first: "Ted", last: "Farmer" } },
+    };
+    expect(snapshot.applicant).toEqual(expected);
+    expect(snapshot.application.applicant).toEqual(expected);
   });
 
   it("names the version that cannot be represented in GAS", () => {

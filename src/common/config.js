@@ -100,7 +100,7 @@ const schema = Joi.object({
   CW_BACKEND_TOKEN: Joi.string().optional(),
   // Temporary FGP-1320 legacy Agreement import. The route is registered only
   // when all three are set. Remove after cutover.
-  LEGACY_AGREEMENT_IMPORT_SOURCE_URL: Joi.string().uri().optional(),
+  LEGACY_AGREEMENT_IMPORT_SOURCE_URL: Joi.string().uri().allow("").optional(),
   LEGACY_AGREEMENT_IMPORT_TOKEN: Joi.string().allow("").optional(),
   LEGACY_AGREEMENT_IMPORT_CONFIG_VERSION: Joi.string()
     .trim()

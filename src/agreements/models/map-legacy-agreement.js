@@ -161,20 +161,56 @@ const mapPaymentTotals = (payment = {}) => ({
   totalAmountPence: payment.agreementTotalPence,
 });
 
+const pick = (source, fields) =>
+  source && compact(Object.fromEntries(fields.map((f) => [f, source[f]])));
+
+const ADDRESS_FIELDS = [
+  "line1",
+  "line2",
+  "line3",
+  "line4",
+  "line5",
+  "street",
+  "city",
+  "postalCode",
+];
+const NAME_FIELDS = ["title", "first", "middle", "last"];
+
+const projectBusiness = (business) =>
+  business && {
+    ...pick(business, ["name"]),
+    ...(business.address && {
+      address: pick(business.address, ADDRESS_FIELDS),
+    }),
+  };
+
+const projectCustomer = (customer) =>
+  customer && compact({ name: pick(customer.name, NAME_FIELDS) });
+
+// The legacy store adds an _id to each nested part of the applicant; keep only
+// the fields an Agreement holds.
+const projectApplicant = (applicant) =>
+  applicant &&
+  compact({
+    business: projectBusiness(applicant.business),
+    customer: projectCustomer(applicant.customer),
+  });
+
 const agreementName = ({ agreementName: name, applicant }) =>
   name ?? `${applicant?.business?.name?.trim()} FPTT`;
 
 const mapValues = (version) => {
   const { actions, actionIds } = mapActions(version);
+  const applicant = projectApplicant(version.applicant);
 
   return compact({
     schemeCode: version.scheme ?? "SFI",
     name: agreementName(version),
-    applicant: version.applicant,
+    applicant,
     // The shape the Definition's pages read as $.agreement.application.
     application: compact({
       scheme: version.scheme,
-      applicant: version.applicant,
+      applicant,
       application: version.application,
       consentObjects: version.consentObjects,
     }),

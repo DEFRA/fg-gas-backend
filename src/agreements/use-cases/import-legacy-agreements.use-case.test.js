@@ -7,6 +7,7 @@ import {
 import { config } from "../../common/config.js";
 import { withTransaction } from "../../common/with-transaction.js";
 import {
+  findAgreementNumberBySourceIdentity,
   findStoredAgreement,
   insertImportedAgreement,
 } from "../repositories/legacy-agreement-import.repository.js";
@@ -30,6 +31,10 @@ const ACTOR = "0f0e0d0c-0b0a-4908-8706-050403020100";
 const otherRecord = () => {
   const record = acceptedRecord();
   record.agreement.agreementNumber = "FPTT987654321";
+  record.agreement.clientRef = "client-ref-2";
+  for (const version of record.versions) {
+    version.clientRef = "client-ref-2";
+  }
   return record;
 };
 
@@ -50,6 +55,7 @@ describe("importLegacyAgreementsUseCase", () => {
         stored.get(agreementNumber) ?? { current: null, versions: [] },
       ),
     );
+    findAgreementNumberBySourceIdentity.mockResolvedValue(null);
     insertImportedAgreement.mockImplementation(async (documents) => {
       stored.set(documents.current._id, structuredClone(documents));
     });
@@ -186,6 +192,54 @@ describe("importLegacyAgreementsUseCase", () => {
       outcome: "failed",
       reason: 'grant code "woodland" is not "frps-private-beta"',
     });
+    expect(insertImportedAgreement).not.toHaveBeenCalled();
+  });
+
+  it("reports a conflict when another GAS Agreement holds the clientRef", async () => {
+    findAgreementNumberBySourceIdentity.mockImplementation(
+      async ({ clientRef }) =>
+        clientRef === "client-ref-2" ? "FPTT555555555" : null,
+    );
+
+    const report = await run();
+
+    expect(report.agreements[1]).toMatchObject({
+      agreementNumber: "FPTT987654321",
+      outcome: "conflict",
+      reason: "FPTT555555555 in GAS has the same clientRef",
+    });
+    expect(report.agreements[0].outcome).toBe("not imported");
+    expect(insertImportedAgreement).not.toHaveBeenCalled();
+  });
+
+  it("reports a conflict when two source records share a clientRef", async () => {
+    const twin = acceptedRecord();
+    twin.agreement.agreementNumber = "FPTT987654321";
+    fetchLegacyAgreements.mockResolvedValue([acceptedRecord(), twin]);
+
+    const report = await run();
+
+    expect(report.agreements.map(({ outcome }) => outcome)).toEqual([
+      "conflict",
+      "conflict",
+    ]);
+    expect(report.agreements[0].reason).toBe(
+      "another legacy Agreement has the same clientRef",
+    );
+    expect(insertImportedAgreement).not.toHaveBeenCalled();
+  });
+
+  it("still reports when a record is missing its parts", async () => {
+    fetchLegacyAgreements.mockResolvedValue([acceptedRecord(), {}]);
+
+    const report = await run();
+
+    expect(report.agreements[1]).toMatchObject({
+      outcome: "failed",
+      source: { versions: 0 },
+      gas: null,
+    });
+    expect(report.failed).toBe(1);
     expect(insertImportedAgreement).not.toHaveBeenCalled();
   });
 

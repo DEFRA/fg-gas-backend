@@ -57,7 +57,7 @@ export const legacyVersion = (overrides = {}) =>
     correlationId: "correlation-1",
     clientRef: "client-ref-1",
     code: CODE,
-    identifiers: { sbi: "106284736", frn: "1102838829", crn: "1100000001" },
+    identifiers: { sbi: "900000001", frn: "1102838829", crn: "9000000001" },
     status: "offered",
     scheme: "SFI",
     applicant,
@@ -91,7 +91,7 @@ export const legacyRecord = (versions) => ({
   agreement: {
     agreementNumber: "FPTT123456789",
     clientRef: "client-ref-1",
-    sbi: "106284736",
+    sbi: "900000001",
     createdAt: "2026-01-01T09:00:00.000Z",
   },
   grant: { code: CODE, claimId: "R00000007" },
