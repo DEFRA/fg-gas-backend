@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   actorName,
-  attemptsLabel,
   duration,
   latency,
   latencyTitle,
@@ -13,7 +12,6 @@ describe("statusDisplay", () => {
     expect(statusDisplay("PUBLISHED")).toEqual({
       statusLabel: "Queued",
       statusRole: "neutral",
-      statusRetrying: false,
     });
   });
 
@@ -21,23 +19,20 @@ describe("statusDisplay", () => {
     expect(statusDisplay("PROCESSING")).toEqual({
       statusLabel: "Processing",
       statusRole: "info",
-      statusRetrying: false,
     });
   });
 
-  it("spells FAILED as retrying", () => {
+  it("spells FAILED as a warning", () => {
     expect(statusDisplay("FAILED")).toEqual({
       statusLabel: "Failed",
       statusRole: "warning",
-      statusRetrying: true,
     });
   });
 
-  it("spells RESUBMITTED as retrying too", () => {
+  it("spells RESUBMITTED as a warning too", () => {
     expect(statusDisplay("RESUBMITTED")).toEqual({
       statusLabel: "Resubmitted",
       statusRole: "warning",
-      statusRetrying: true,
     });
   });
 
@@ -45,15 +40,13 @@ describe("statusDisplay", () => {
     expect(statusDisplay("COMPLETED")).toEqual({
       statusLabel: "Completed",
       statusRole: "success",
-      statusRetrying: false,
     });
   });
 
-  it("spells DEAD_LETTER in two words and stops retrying", () => {
+  it("spells DEAD_LETTER in two words, as an error", () => {
     expect(statusDisplay("DEAD_LETTER")).toEqual({
       statusLabel: "Dead letter",
       statusRole: "error",
-      statusRetrying: false,
     });
   });
 
@@ -61,7 +54,6 @@ describe("statusDisplay", () => {
     expect(statusDisplay("PURGED")).toEqual({
       statusLabel: "Purged",
       statusRole: "neutral",
-      statusRetrying: false,
     });
   });
 
@@ -69,7 +61,6 @@ describe("statusDisplay", () => {
     expect(statusDisplay("QUARANTINED")).toEqual({
       statusLabel: "QUARANTINED",
       statusRole: "neutral",
-      statusRetrying: false,
     });
   });
 });
@@ -79,12 +70,13 @@ describe("actorName", () => {
     expect(actorName("Ada Lovelace")).toBe("Ada Lovelace");
   });
 
-  it.each([[null], [undefined], [""], ["   "]])(
-    "names %p as the platform itself",
-    (by) => {
-      expect(actorName(by)).toBe("System");
-    },
-  );
+  it.each([[null], [""], ["   "]])("names %p as the platform itself", (by) => {
+    expect(actorName(by)).toBe("System");
+  });
+
+  it("invents no actor where the field is missing", () => {
+    expect(actorName(undefined)).toBeUndefined();
+  });
 
   it("does not mistake an operator whose name contains spaces", () => {
     expect(actorName(" Ada ")).toBe(" Ada ");
@@ -148,24 +140,5 @@ describe("latencyTitle", () => {
   it("says what the two ends of the figure are, per box", () => {
     expect(latencyTitle("inbox")).toBe("Received to completed");
     expect(latencyTitle("outbox")).toBe("Queued to delivered to SNS");
-  });
-});
-
-describe("attemptsLabel", () => {
-  it("reads as attempts made over attempts allowed", () => {
-    expect(attemptsLabel(5, 5)).toBe("5/5");
-  });
-
-  it("states a zero count rather than hiding it", () => {
-    expect(attemptsLabel(0, 5)).toBe("0/5");
-  });
-
-  it("is a dash where nothing recorded a count", () => {
-    expect(attemptsLabel(null, 5)).toBe("-");
-    expect(attemptsLabel(undefined, 5)).toBe("-");
-  });
-
-  it("still states the count where nothing recorded a ceiling", () => {
-    expect(attemptsLabel(3, null)).toBe("3/?");
   });
 });

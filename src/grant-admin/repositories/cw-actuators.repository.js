@@ -13,10 +13,8 @@ import {
   EDITABLE_DESCRIPTION,
   EDIT_REFUSAL_REASONS,
 } from "../../events/event-edit.js";
-import {
-  DEAD_LETTER,
-  REDRIVABLE_DESCRIPTION,
-} from "../../events/event-redrive.js";
+import { DEAD_LETTER } from "../../events/event-history.js";
+import { REDRIVABLE_DESCRIPTION } from "../../events/event-redrive.js";
 import { eventStatusValues } from "../../events/event-status-values.js";
 import {
   CLIENT_TIMEOUT,
@@ -101,6 +99,12 @@ const labelFor = (box, id) => `${box} event "${id}"`;
 // A read never conflicts, so its `expected` is only ever a fallback wording.
 export const findCwEvent = (box, id) =>
   cwRequest("get", eventPath(box, id), labelFor(box, id), {
+    expected: DEAD_LETTER,
+    failures: EVENT_FAILURES,
+  });
+
+export const findCwEventStatus = (box, id) =>
+  cwRequest("get", `${eventPath(box, id)}/status`, labelFor(box, id), {
     expected: DEAD_LETTER,
     failures: EVENT_FAILURES,
   });

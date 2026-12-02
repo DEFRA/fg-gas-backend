@@ -137,7 +137,7 @@ describe("config broker inbox flow", () => {
 
     const doc = await handleOne();
 
-    expect(doc.status).toBe(InboxStatus.COMPLETED);
+    expect(doc.status).toBe("COMPLETED");
     await expect(
       configVersions.findOne({ grantCode: GRANT, version: VERSION }),
     ).resolves.toMatchObject({
@@ -158,7 +158,7 @@ describe("config broker inbox flow", () => {
 
         const doc = await handleOne();
 
-        expect(doc.status).toBe(InboxStatus.COMPLETED);
+        expect(doc.status).toBe("COMPLETED");
         expect(doc.completionAttempts).toBe(0);
         await expect(configVersions.countDocuments({})).resolves.toBe(0);
       } finally {
@@ -175,7 +175,7 @@ describe("config broker inbox flow", () => {
 
       const doc = await handleOne();
 
-      expect(doc.status).toBe(InboxStatus.COMPLETED);
+      expect(doc.status).toBe("COMPLETED");
       expect(doc.completionAttempts).toBe(0);
       await expect(
         configVersions.findOne({ grantCode: GRANT, version: VERSION }),

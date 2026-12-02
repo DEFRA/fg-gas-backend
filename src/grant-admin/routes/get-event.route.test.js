@@ -97,37 +97,21 @@ describe("getEventRoute over HTTP", () => {
   let server;
 
   const detail = {
-    service: "gas",
-    box: "outbox",
-    id: ID,
     eventId: "evt-detail-1",
-    type: "case.create",
     eventType: "CreateCase",
-    errorKey: null,
-    targetTopic: "gas__sns__create_new_case_fifo.fifo",
     status: "DEAD_LETTER",
     statusLabel: "Dead letter",
     statusRole: "error",
-    statusRetrying: false,
     attempts: "5/5",
     createdAt: "2026-06-16T10:00:00.000Z",
-    lastError: null,
     payload: { id: "evt-detail-1", data: { clientRef: "REF-1" } },
     traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-    segregationRef: "GLD-9B2",
-    completionDate: null,
     expiresAt: null,
-    lastResubmissionDate: null,
-    attemptHistory: [],
-    lastRedrive: null,
-    lastPurge: null,
+    history: [{ kind: "received", at: "2026-06-16T10:00:00.000Z" }],
     purgeDeletionDate: null,
     payloadRevision: 0,
     payloadIsPlainJson: true,
-    lastEdit: null,
-    originalPayload: null,
     record: null,
-    searchRef: "GLD-9B2",
   };
 
   const url = `/grant-admin/events/gas/outbox/${ID}`;
