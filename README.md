@@ -639,6 +639,10 @@ logger.debug(
 - Keep entry and exit log messages consistent for easier correlation
 - Use appropriate log levels based on the importance of the information
 
+## Contributing
+
+Before opening a PR, read [CONTRIBUTING.md](CONTRIBUTING.md) for the sensitive-data review checklist, reviewer guidance, and safe use of AI assistants.
+
 ## Licence
 
 THIS INFORMATION IS LICENSED UNDER THE CONDITIONS OF THE OPEN GOVERNMENT LICENCE found at:
