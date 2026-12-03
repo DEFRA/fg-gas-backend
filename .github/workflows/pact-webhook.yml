@@ -4,6 +4,9 @@ on:
   repository_dispatch:
     types: [pact_published]
 
+permissions:
+  contents: read
+
 jobs:
   pact:
     name: Pact
