@@ -14,17 +14,14 @@ const checks = {
   payment: (context) => checkRegisteredDefinition("payment", context),
 };
 
-const checkDefinition = async ({
+const checkDefinition = ({
   definitionType,
-  s3Key,
-  s3Bucket,
+  definition,
   grantCode,
   version,
 }) => {
-  const definition = await fetchConfigFile(s3Bucket, s3Key);
-
   try {
-    checks[definitionType]({ definition, grantCode, version });
+    return checks[definitionType]({ definition, grantCode, version });
   } catch (error) {
     // The error is interpolated, not passed as a field. A Boom error serialises to
     // error.output, error.isBoom and friends, which do not match the CDP log schema, and a
@@ -38,6 +35,9 @@ const checkDefinition = async ({
   }
 };
 
+export const validateGrantDefinition = ({ definition, grantCode, version }) =>
+  checkDefinition({ definitionType: "grant", definition, grantCode, version });
+
 // Run before the version is recorded, so a definition nothing can use never becomes
 // something a grant, agreement or payment later resolves to. Stops at the first failure.
 // The error keeps its own type, so the caller can still tell a bad definition from a bad
@@ -48,14 +48,13 @@ export const validateConfigDefinitions = async ({
   s3Bucket,
   s3Keys,
 }) => {
-  for (const definitionType of ["grant", "agreement", "payment"]) {
+  for (const definitionType of ["agreement", "payment"]) {
     const s3Key = s3Keys[definitionType];
 
     if (s3Key) {
-      await checkDefinition({
+      checkDefinition({
         definitionType,
-        s3Key,
-        s3Bucket,
+        definition: await fetchConfigFile(s3Bucket, s3Key),
         grantCode,
         version,
       });

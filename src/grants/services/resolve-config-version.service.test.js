@@ -8,10 +8,7 @@ import {
   findLatestForMajor,
   updateFetchStatus,
 } from "../repositories/config-version.repository.js";
-import {
-  findByCode,
-  saveFromDefinition,
-} from "../repositories/grant.repository.js";
+import { findByCode, save } from "../repositories/grant.repository.js";
 import { resolveAndFetchGrant } from "./resolve-config-version.service.js";
 
 vi.mock("../../common/s3-client.js", async (importOriginal) => {
@@ -38,7 +35,7 @@ vi.mock("../repositories/grant.repository.js", async (importOriginal) => {
   return {
     ...original,
     findByCode: vi.fn(),
-    saveFromDefinition: vi.fn(),
+    save: vi.fn(),
   };
 });
 
@@ -93,7 +90,6 @@ describe("resolveAndFetchGrant", () => {
     const grant = new Grant({ ...mockGrantDefinition, version: "2.3.0" });
     findLatestActive.mockResolvedValue(selected);
     fetchConfigFile.mockResolvedValue(mockGrantDefinition);
-    saveFromDefinition.mockResolvedValue(grant);
 
     await expect(resolveAndFetchGrant(GRANT_CODE)).resolves.toMatchObject({
       grant,
@@ -104,9 +100,8 @@ describe("resolveAndFetchGrant", () => {
       selected.s3Bucket,
       selected.s3Key,
     );
-    expect(saveFromDefinition).toHaveBeenCalledWith(
-      mockGrantDefinition,
-      "2.3.0",
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ code: GRANT_CODE, version: "2.3.0" }),
     );
     expect(updateFetchStatus).toHaveBeenCalledWith(
       GRANT_CODE,
@@ -201,16 +196,13 @@ describe("resolveAndFetchGrant", () => {
     const cv = mockConfigVersion({ fetchStatus: FetchStatus.Pending });
     findLatestForMajor.mockResolvedValue(cv);
     fetchConfigFile.mockResolvedValue(mockGrantDefinition);
-    const savedGrant = new Grant({ ...mockGrantDefinition, version: VERSION });
-    saveFromDefinition.mockResolvedValue(savedGrant);
     updateFetchStatus.mockResolvedValue();
 
     const result = await resolveAndFetchGrant(GRANT_CODE, VERSION);
 
     expect(fetchConfigFile).toHaveBeenCalledWith(cv.s3Bucket, cv.s3Key);
-    expect(saveFromDefinition).toHaveBeenCalledWith(
-      mockGrantDefinition,
-      VERSION,
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ code: GRANT_CODE, version: VERSION }),
     );
     expect(updateFetchStatus).toHaveBeenCalledWith(
       GRANT_CODE,
@@ -227,8 +219,6 @@ describe("resolveAndFetchGrant", () => {
     findLatestForMajor.mockResolvedValue(cv);
     findByCode.mockResolvedValue(null);
     fetchConfigFile.mockResolvedValue(mockGrantDefinition);
-    const savedGrant = new Grant({ ...mockGrantDefinition, version: VERSION });
-    saveFromDefinition.mockResolvedValue(savedGrant);
     updateFetchStatus.mockResolvedValue();
 
     const result = await resolveAndFetchGrant(GRANT_CODE, VERSION);
@@ -244,7 +234,7 @@ describe("resolveAndFetchGrant", () => {
     fetchConfigFile.mockResolvedValue(mockGrantDefinition);
 
     const conflictError = Boom.conflict("already exists");
-    saveFromDefinition.mockRejectedValue(conflictError);
+    save.mockRejectedValue(conflictError);
 
     const existingGrant = new Grant({
       ...mockGrantDefinition,
@@ -268,7 +258,7 @@ describe("resolveAndFetchGrant", () => {
     const cv = mockConfigVersion({ fetchStatus: FetchStatus.Pending });
     findLatestForMajor.mockResolvedValue(cv);
     fetchConfigFile.mockResolvedValue(mockGrantDefinition);
-    saveFromDefinition.mockRejectedValue(Boom.conflict("already exists"));
+    save.mockRejectedValue(Boom.conflict("already exists"));
     findByCode.mockResolvedValue(null);
 
     await expect(resolveAndFetchGrant(GRANT_CODE, VERSION)).rejects.toThrow(
@@ -296,7 +286,7 @@ describe("resolveAndFetchGrant", () => {
       message,
     );
 
-    expect(saveFromDefinition).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
     expect(updateFetchStatus).toHaveBeenCalledWith(
       GRANT_CODE,
       VERSION,
@@ -315,7 +305,7 @@ describe("resolveAndFetchGrant", () => {
     const invalidDefinitionError = Boom.badImplementation(
       'Entitlement template "ENT" references an invalid position',
     );
-    saveFromDefinition.mockRejectedValue(invalidDefinitionError);
+    save.mockRejectedValue(invalidDefinitionError);
     updateFetchStatus.mockResolvedValue();
 
     await expect(resolveAndFetchGrant(GRANT_CODE, VERSION)).rejects.toThrow(
@@ -330,8 +320,8 @@ describe("resolveAndFetchGrant", () => {
     );
   });
 
-  // saveFromDefinition builds the Grant straight from the parsed JSON without
-  // validating its shape, so a malformed definition dies on a plain TypeError
+  // The Grant is built straight from the parsed JSON without validating its
+  // shape, so a malformed definition dies on a plain TypeError
   // rather than a Boom. That still has to latch, or it re-fetches forever.
   it("latches PermanentError when a malformed definition throws a plain TypeError", async () => {
     const cv = mockConfigVersion({ fetchStatus: FetchStatus.Pending });
@@ -341,7 +331,7 @@ describe("resolveAndFetchGrant", () => {
     const malformedError = new TypeError(
       "Cannot read properties of undefined (reading 'description')",
     );
-    saveFromDefinition.mockRejectedValue(malformedError);
+    save.mockRejectedValue(malformedError);
     updateFetchStatus.mockResolvedValue();
 
     await expect(resolveAndFetchGrant(GRANT_CODE, VERSION)).rejects.toThrow(
@@ -364,7 +354,7 @@ describe("resolveAndFetchGrant", () => {
     fetchConfigFile.mockResolvedValue(mockGrantDefinition);
 
     const transientError = new Error("connection timed out");
-    saveFromDefinition.mockRejectedValue(transientError);
+    save.mockRejectedValue(transientError);
     updateFetchStatus.mockResolvedValue();
 
     await expect(resolveAndFetchGrant(GRANT_CODE, VERSION)).rejects.toThrow(

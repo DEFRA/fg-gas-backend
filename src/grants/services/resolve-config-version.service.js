@@ -9,10 +9,11 @@ import {
   findLatestForMajor,
   updateFetchStatus,
 } from "../repositories/config-version.repository.js";
+import { Grant } from "../models/grant.js";
 import {
   findByCode,
   findByCodesAndVersions,
-  saveFromDefinition,
+  save,
 } from "../repositories/grant.repository.js";
 import { assertForGrant, isDefinitionDefect } from "./definition-defect.js";
 
@@ -129,8 +130,9 @@ const loadConcurrentlyStored = async (grantCode, resolvedVersion) => {
 
 const saveOrFallback = async (grantDefinition, grantCode, resolvedVersion) => {
   try {
-    assertForGrant(grantDefinition, grantCode);
-    const grant = await saveFromDefinition(grantDefinition, resolvedVersion);
+    const grant = new Grant({ ...grantDefinition, version: resolvedVersion });
+    assertForGrant(grant, grantCode);
+    await save(grant);
     await updateFetchStatus(grantCode, resolvedVersion, FetchStatus.Fetched);
     return grant;
   } catch (err) {

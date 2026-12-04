@@ -11,10 +11,16 @@ import {
   findStoredGrantSummary,
   findStoredVersions,
   save,
-  saveFromDefinition,
 } from "./grant.repository.js";
 
 vi.mock("../../common/mongo-client.js");
+
+// How the resolver stores a fetched definition.
+const saveDefinition = async (definition, version) => {
+  const grant = new Grant({ ...definition, version });
+  await save(grant);
+  return grant;
+};
 
 describe("save", () => {
   it("stores a Grant in the repository", async () => {
@@ -207,7 +213,7 @@ describe("actions", () => {
     db.collection.mockReturnValue({ insertOne });
 
     await expect(
-      saveFromDefinition(
+      saveDefinition(
         {
           code: "woodland",
           metadata: {
@@ -231,7 +237,7 @@ describe("metadata.startDate", () => {
       db.collection.mockReturnValue({ insertOne });
 
       await expect(
-        saveFromDefinition(
+        saveDefinition(
           {
             code: "woodland",
             metadata: { description: "test", startDate },
@@ -379,7 +385,7 @@ describe("entitlementTemplates", () => {
     expect(result.entitlementTemplates).toEqual(entitlementTemplates);
   });
 
-  it("round-trips entitlementTemplates from a grant definition via saveFromDefinition", async () => {
+  it("round-trips entitlementTemplates from a grant definition via the resolver", async () => {
     const insertOne = vi.fn().mockResolvedValueOnce({ insertedId: "1" });
 
     db.collection.mockReturnValue({ insertOne });
@@ -395,7 +401,7 @@ describe("entitlementTemplates", () => {
       entitlementTemplates,
     };
 
-    const grant = await saveFromDefinition(grantDefinition, "1.0.0");
+    const grant = await saveDefinition(grantDefinition, "1.0.0");
 
     expect(grant.entitlementTemplates).toEqual(entitlementTemplates);
     expect(insertOne).toHaveBeenCalledWith(
@@ -520,12 +526,12 @@ describe("pages", () => {
     pages,
   };
 
-  it("round-trips pages from a grant definition via saveFromDefinition", async () => {
+  it("round-trips pages from a grant definition via the resolver", async () => {
     const insertOne = vi.fn().mockResolvedValueOnce({ insertedId: "1" });
 
     db.collection.mockReturnValue({ insertOne });
 
-    const grant = await saveFromDefinition(definition, "1.1.0");
+    const grant = await saveDefinition(definition, "1.1.0");
 
     expect(grant.pages).toEqual(pages);
     expect(insertOne).toHaveBeenCalledWith(expect.objectContaining({ pages }), {
@@ -537,7 +543,7 @@ describe("pages", () => {
     const admin = { role: "ROLE_WOODLAND_ADMIN" };
     const insertOne = vi.fn();
     db.collection.mockReturnValue({ insertOne });
-    await saveFromDefinition({ ...definition, admin }, "1.1.0");
+    await saveDefinition({ ...definition, admin }, "1.1.0");
     expect(insertOne).toHaveBeenCalledWith(expect.objectContaining({ admin }), {
       session: undefined,
     });
