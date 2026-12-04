@@ -15,10 +15,10 @@ export const isDefinitionDefect = (err) =>
 // aliases, all pointing at the same definition. A definition is stored under
 // its own code, so a version published under any other code can never be read
 // back as a grant of that code: it is a defect of that version.
-export const assertForGrant = (definition, grantCode) => {
-  if (definition.code !== grantCode) {
+export const assertForGrant = (grant, grantCode) => {
+  if (!grant.isFor(grantCode)) {
     throw Boom.badImplementation(
-      `Definition is for "${definition.code}", not "${grantCode}"`,
+      `Definition is for "${grant.code}", not "${grantCode}"`,
     );
   }
 };
