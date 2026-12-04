@@ -3,6 +3,9 @@ name: Create Pact Webhooks
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   create-webhooks:
     runs-on: self-hosted
