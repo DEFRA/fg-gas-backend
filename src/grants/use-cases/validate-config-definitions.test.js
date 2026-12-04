@@ -5,7 +5,10 @@ import {
   registerDefinitionCheck,
 } from "../../common/config-broker/definition-checks.js";
 import { logger } from "../../common/logger.js";
-import { validateConfigDefinitions } from "./validate-config-definitions.js";
+import {
+  validateConfigDefinitions,
+  validateGrantDefinition,
+} from "./validate-config-definitions.js";
 
 const { mockFetchConfigFile, mockCheckAgreement, mockCompilePayment } =
   vi.hoisted(() => ({
@@ -49,13 +52,20 @@ const grantDefinition = {
 const readDefinition = (path) =>
   JSON.parse(readFileSync(new URL(`../../../${path}`, import.meta.url)));
 
-const validate = (s3Keys) =>
-  validateConfigDefinitions({
+// As arrival runs them: the grant definition it holds, then the files it fetches.
+const validate = async ({ grant = grantDefinition, ...s3Keys } = {}) => {
+  validateGrantDefinition({
+    definition: grant,
+    grantCode: "woodland",
+    version: "1.2.0",
+  });
+  await validateConfigDefinitions({
     grantCode: "woodland",
     version: "1.2.0",
     s3Bucket: "configs-bucket",
     s3Keys,
   });
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -67,18 +77,30 @@ beforeEach(() => {
 });
 
 describe("validateConfigDefinitions", () => {
-  it("checks the grant definition", async () => {
-    await validate({ grant: "woodland/1.2.0/gas/gas.json" });
+  it("answers the grant built from the grant definition", () => {
+    expect(
+      validateGrantDefinition({
+        definition: grantDefinition,
+        grantCode: "woodland",
+        version: "1.2.0",
+      }),
+    ).toMatchObject({ code: "woodland", version: "1.2.0" });
+  });
 
-    expect(mockFetchConfigFile).toHaveBeenCalledWith(
-      "configs-bucket",
-      "woodland/1.2.0/gas/gas.json",
-    );
+  it("fetches each definition the manifest carries besides the grant", async () => {
+    await validate({
+      agreement: "woodland/1.2.0/gas/agreement.json",
+      payment: "woodland/1.2.0/gas/payment.json",
+    });
+
+    expect(mockFetchConfigFile.mock.calls).toEqual([
+      ["configs-bucket", "woodland/1.2.0/gas/agreement.json"],
+      ["configs-bucket", "woodland/1.2.0/gas/payment.json"],
+    ]);
   });
 
   it("asks each context to check its own definition", async () => {
     await validate({
-      grant: "woodland/1.2.0/gas/gas.json",
       agreement: "woodland/1.2.0/gas/agreement.json",
       payment: "woodland/1.2.0/gas/payment.json",
     });
@@ -95,30 +117,26 @@ describe("validateConfigDefinitions", () => {
   });
 
   it("skips the definitions the manifest does not carry", async () => {
-    await validate({ grant: "woodland/1.2.0/gas/gas.json" });
+    await validate();
 
-    expect(mockFetchConfigFile).toHaveBeenCalledTimes(1);
+    expect(mockFetchConfigFile).not.toHaveBeenCalled();
     expect(mockCheckAgreement).not.toHaveBeenCalled();
     expect(mockCompilePayment).not.toHaveBeenCalled();
   });
 
   it("rejects a grant definition that cannot be built", async () => {
-    mockFetchConfigFile.mockResolvedValue({ code: "woodland" });
+    const grant = { code: "woodland" };
 
-    await expect(
-      validate({ grant: "woodland/1.2.0/gas/gas.json" }),
-    ).rejects.toThrow();
+    await expect(validate({ grant })).rejects.toThrow();
   });
 
   it("logs and rejects a grant definition that points at no position", async () => {
-    mockFetchConfigFile.mockResolvedValue({
+    const grant = {
       ...grantDefinition,
       amendablePositions: ["PRE_AWARD:ASSESSMENT:MISSING"],
-    });
+    };
 
-    await expect(
-      validate({ grant: "woodland/1.2.0/gas/gas.json" }),
-    ).rejects.toMatchObject({ isBoom: true });
+    await expect(validate({ grant })).rejects.toMatchObject({ isBoom: true });
 
     expect(logger.error).toHaveBeenCalledWith(
       { event: { action: "config-definition-check-failed" } },
@@ -135,17 +153,15 @@ describe("validateConfigDefinitions", () => {
     "test/fixtures/wmp/woodland.json",
     "test/fixtures/grasslands/grasslands.json",
   ])("accepts the grant definition in %s", async (path) => {
-    mockFetchConfigFile.mockResolvedValue(readDefinition(path));
+    const grant = readDefinition(path);
 
-    await expect(
-      validate({ grant: "woodland/1.2.0/gas/gas.json" }),
-    ).resolves.toBeUndefined();
+    await expect(validate({ grant })).resolves.toBeUndefined();
   });
 
   it("rejects a grant definition that runs a process GAS has no handler for", async () => {
     const [phase] = grantDefinition.phases;
     const [stage] = phase.stages;
-    mockFetchConfigFile.mockResolvedValue({
+    const grant = {
       ...grantDefinition,
       phases: [
         {
@@ -166,16 +182,16 @@ describe("validateConfigDefinitions", () => {
           ],
         },
       ],
-    });
+    };
 
-    await expect(
-      validate({ grant: "woodland/1.2.0/gas/gas.json" }),
-    ).rejects.toThrow('runs unknown process "UNHANDLED"');
+    await expect(validate({ grant })).rejects.toThrow(
+      'runs unknown process "UNHANDLED"',
+    );
   });
 
   it("rejects a grant definition whose questions the answers validator cannot compile", async () => {
     const [phase] = grantDefinition.phases;
-    mockFetchConfigFile.mockResolvedValue({
+    const grant = {
       ...grantDefinition,
       phases: [
         {
@@ -183,11 +199,11 @@ describe("validateConfigDefinitions", () => {
           questions: { type: "object", unknownKeyword: true },
         },
       ],
-    });
+    };
 
-    await expect(
-      validate({ grant: "woodland/1.2.0/gas/gas.json" }),
-    ).rejects.toThrow(/questions cannot be compiled: .*unknownKeyword/);
+    await expect(validate({ grant })).rejects.toThrow(
+      /questions cannot be compiled: .*unknownKeyword/,
+    );
   });
 
   it("rejects when the agreement definition cannot be used", async () => {
@@ -198,7 +214,6 @@ describe("validateConfigDefinitions", () => {
 
     await expect(
       validate({
-        grant: "woodland/1.2.0/gas/gas.json",
         agreement: "woodland/1.2.0/gas/agreement.json",
       }),
     ).rejects.toBe(failure);
@@ -212,7 +227,6 @@ describe("validateConfigDefinitions", () => {
 
     await expect(
       validate({
-        grant: "woodland/1.2.0/gas/gas.json",
         payment: "woodland/1.2.0/gas/payment.json",
       }),
     ).rejects.toBe(failure);
@@ -224,7 +238,7 @@ describe("validateConfigDefinitions", () => {
     mockFetchConfigFile.mockRejectedValue(failure);
 
     await expect(
-      validate({ grant: "woodland/1.2.0/gas/gas.json" }),
+      validate({ agreement: "woodland/1.2.0/gas/agreement.json" }),
     ).rejects.toBe(failure);
   });
 
@@ -235,7 +249,6 @@ describe("validateConfigDefinitions", () => {
 
     await expect(
       validate({
-        grant: "woodland/1.2.0/gas/gas.json",
         agreement: "woodland/1.2.0/gas/agreement.json",
         payment: "woodland/1.2.0/gas/payment.json",
       }),

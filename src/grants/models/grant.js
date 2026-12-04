@@ -297,6 +297,10 @@ export class Grant {
     return Boolean(foundPhase);
   }
 
+  isFor(code) {
+    return this.code === code;
+  }
+
   get hasPhases() {
     return Boolean(this.phases && this.phases.length > 0);
   }
