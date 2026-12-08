@@ -5,7 +5,7 @@
   "main": "src/main.js",
   "type": "module",
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "scripts": {
     "dev": "AWS_EMF_ENVIRONMENT=Local nodemon --env-file=.env src/main.js",
