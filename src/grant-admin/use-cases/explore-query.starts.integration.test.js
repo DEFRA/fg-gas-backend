@@ -46,7 +46,7 @@ vi.mock("../../common/explore/document-start.js", async (importOriginal) => {
 const DATABASE = "explore_starts_scratch";
 const ACTOR_ID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
 const RECORDS = 40;
-const TEXT = "db.applications.find({ note: /n/ }, { clientRef: 1 })";
+const TEXT = "db.gas.applications.find({ note: /n/ }, { clientRef: 1 })";
 
 let replSet;
 let mongoClient;

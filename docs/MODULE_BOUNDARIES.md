@@ -396,7 +396,7 @@ and inbox, the box picked as the Queue. A group is registered with
 GAS's events module declares Caseworking's group too: the queue values must be
 the box codes event URLs and Explore already use, which the members' own
 labels don't carry, and the events module owns that vocabulary for both
-services (`event-boxes.js`), as Explore's federation does. Caseworking's
+services (`event-boxes.js`), as Explore's events source does. Caseworking's
 members are still its own buckets, read from its catalogue. The members stay
 registered, so Explore, timelines and the Overview read them by id.
 
@@ -420,9 +420,33 @@ engine is `src/common/explore/`, the same code in `fg-cw-backend`, with the
 `src/common/buckets/` files it imports: `SHARED.sha256` pins each, and the
 service's own read timeout comes from `common/read-timeout.js`. `grant-admin` serves it through `POST /grant-admin/explore/query`
 and `GET /grant-admin/explore/vocabulary`, and adds what only GAS has:
-Caseworking's part, the rooms, the audit and the HTTP answer. The answer paths
-it suggests come from the grants' question schemas, read through
+the upstreams' parts, the rooms, the audit and the HTTP answer. The answer
+paths it suggests come from the grants' question schemas, read through
 `config-version.service.js`.
+
+A query names its source `db.<namespace>.<name>`: `gas` for GAS's own
+sources and an upstream's id for that upstream's. Each source has one owner,
+and a query reads in that service alone: `gas.events` is GAS's outbox and
+inbox, `cw.events` Caseworking's, its own source. An upstream is a service
+GAS fronts that runs its own part of a query with the shared engine; GAS
+never reads its database. `grant-admin/use-cases/explore-upstreams.js` lists them, in code so
+a missing setting can't open one up: each with its `id` (the namespace), its
+`service` code (what its refusals and room carry), its `label`, and
+its client's calls for its sources and its part of a query. Caseworking (`cw`)
+is the only one. GAS asks each for `GET /actuators/explore/sources`, which
+answers `{ engine, sources }` with unqualified names; GAS names each source in
+the upstream's namespace and owns it by that upstream, whatever its answer
+says, and asks it its part by the name it knows (`cases`). `engine` is the
+lowercase hex sha256 of the service's `SHARED.sha256`; an upstream whose
+engine is missing or not GAS's own (`grant-admin/explore/engine.js`) is
+unavailable, its sources refused as `ENGINE_MISMATCH` and an error logged. GAS
+keeps each upstream's last sources answer: while it fails, the sources it last
+named are refused with why; one that has never answered has none.
+
+To add an upstream: give it a client in `grant-admin/repositories/` (its URL
+and token from config, as Caseworking's `cwBackend`), with a sources call, a
+query call and a failure for its hop, and add its entry to
+`explore-upstreams.js`.
 
 Three parts of the engine are read outside Explore.
 `common/explore/stored-document.js` reads a record as stored, its own bytes
@@ -445,7 +469,7 @@ record's start, the first of its stored bytes cut by
 carry only their records' `_id`, unwind positions and size; once the parts
 are merged, `grant-admin/explore/documents.js` fetches the shown rows' starts
 or documents in their order through `common/explore/document-fetch.js`
-(Caseworking's in one `documents` call a round). A page ends at the first row
+(each upstream's in one `documents` call a round). A page ends at the first row
 whose start wasn't read in time, Keep looking going on from it. Download JSON
 streams every document as NDJSON (`stream.js`, written by `services/ndjson.js`). The `EXPLORE_QUERY`
 audit records that the operator queried a source, the outcome, the rows
@@ -455,16 +479,20 @@ asked or shown.
 A source is one collection a query may read, every well-formed path of it:
 the paths it suggests, each with its stored type, and how each is read
 through an index (`_id` through the `_id` index, by ObjectId). Like a bucket,
-it is declared in the module that owns the collection and registered with
-`registerExploreSource` when that module's plugin starts:
+it is declared in the module that owns the collection, with its namespace,
+and registered with `registerExploreSource` when that module's plugin starts:
 
-| Source         | Declared in                               | Registered by         |
-| -------------- | ----------------------------------------- | --------------------- |
-| `applications` | `grants/explore/applications.source.js`   | `grants/index.js`     |
-| `grants`       | `grants/explore/grants.source.js`         | `grants/index.js`     |
-| `agreements`   | `agreements/explore/agreements.source.js` | `agreements/index.js` |
-| `payments`     | `payments/explore/payments.source.js`     | `payments/index.js`   |
-| `events`       | `events/explore/events.source.js`         | `events/index.js`     |
+| Source             | Declared in                               | Registered by         |
+| ------------------ | ----------------------------------------- | --------------------- |
+| `gas.applications` | `grants/explore/applications.source.js`   | `grants/index.js`     |
+| `gas.grants`       | `grants/explore/grants.source.js`         | `grants/index.js`     |
+| `gas.events`       | `events/explore/events.source.js`         | `events/index.js`     |
+| `gas.agreements`   | `agreements/explore/agreements.source.js` | `agreements/index.js` |
+| `gas.payments`     | `payments/explore/payments.source.js`     | `payments/index.js`   |
+
+The vocabulary lists them in this order (`grant-admin/explore/sources.js`),
+then each upstream's, in the upstreams' order and each in the order it
+answered.
 
 A source names its collection by its own module's constant, so a renamed
 collection is renamed for Explore too. A payment's agreement is attached by

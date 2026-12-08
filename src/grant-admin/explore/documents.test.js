@@ -84,14 +84,26 @@ const entryOf = (row, more) => ({
   ...more,
 });
 
+// Events' rows say the service and box each was read in.
+const BOX_PATHS = new Map([["box", { path: "box", index: "box" }]]);
+
 let run;
+let cwRun;
+let upstreamParts;
 
 beforeEach(() => {
   run = {
-    source: { name: "events" },
+    source: { name: "gas.events", service: "GAS", paths: BOX_PATHS },
     own,
     meter: { deadline: Date.now() + 10_000, spent: 0, budget: 100 },
     cwPart: vi.fn(),
+    upstreamPart: (service) => upstreamParts[service],
+  };
+  upstreamParts = { CW: run.cwPart };
+  cwRun = {
+    ...run,
+    source: { name: "cw.events", service: "CW", paths: BOX_PATHS },
+    own: null,
   };
 });
 
@@ -299,20 +311,10 @@ describe("withStarts", () => {
   const shorterOf = (rows) =>
     vi.fn((n) => ({ ...windowed(rows.slice(0, n)), window: { to: n } }));
 
-  it("gives each record row its start, from GAS's boxes and Caseworking's at once", async () => {
-    const rows = [
-      listed(1, 40, "gas.outbox"),
-      listed(2, 40, "cw.inbox", [3]),
-      listed(3, 40, "cw.outbox", [0]),
-    ];
+  it("gives each record row its start, from GAS's own boxes", async () => {
+    const rows = [listed(1, 40, "gas.outbox"), listed(2, 40, "gas.inbox")];
 
-    answeringStarts([started(rows[0], 1)]);
-    run.cwPart.mockResolvedValue({
-      documents: [
-        { ...started(rows[1], 2), changed: true },
-        entryOf(rows[2], { gone: true }),
-      ],
-    });
+    answeringStarts([started(rows[0], 1), started(rows[1], 2)]);
 
     const answer = await withStarts(windowed(rows), {
       query: starts,
@@ -321,15 +323,7 @@ describe("withStarts", () => {
     });
 
     expect(fetchPart).toHaveBeenCalledTimes(1);
-    expect(run.cwPart.mock.calls[0][0]).toMatchObject({
-      mode: "documents",
-      documents: { whole: true, id: true, mode: "starts" },
-      rows: [
-        { box: "cw.inbox", id: idOf(2), at: [3] },
-        { box: "cw.outbox", id: idOf(3), at: [0] },
-      ],
-    });
-    expect(run.cwPart.mock.calls[0][0].documents).not.toHaveProperty("bytes");
+    expect(run.cwPart).not.toHaveBeenCalled();
     expect(answer.rows).toEqual([
       {
         open: { kind: "event", id: "e1" },
@@ -343,13 +337,7 @@ describe("withStarts", () => {
       },
       expect.objectContaining({
         start: startOf(2),
-        context: { service: "CW", box: "inbox" },
-        docNote: { changed: true },
-      }),
-      expect.objectContaining({
-        start: null,
-        printed: null,
-        docNote: { gone: true },
+        context: { service: "GAS", box: "inbox" },
       }),
     ]);
     expect(answer.partial).toBe(false);
@@ -359,16 +347,73 @@ describe("withStarts", () => {
     });
   });
 
+  it("gives each record row its start from the upstream that owns the source, its box named by it", async () => {
+    const rows = [
+      listed(2, 40, "cw.inbox", [3]),
+      listed(3, 40, "cw.outbox", [0]),
+    ];
+
+    run.cwPart.mockResolvedValue({
+      documents: [
+        { ...started(rows[0], 2), changed: true },
+        entryOf(rows[1], { gone: true }),
+      ],
+    });
+
+    const answer = await withStarts(windowed(rows), {
+      query: starts,
+      run: cwRun,
+      shorter: shorterOf(rows),
+    });
+
+    expect(fetchPart).not.toHaveBeenCalled();
+    expect(run.cwPart.mock.calls[0][0]).toMatchObject({
+      mode: "documents",
+      documents: { whole: true, id: true, mode: "starts" },
+      rows: [
+        { box: "cw.inbox", id: idOf(2), at: [3] },
+        { box: "cw.outbox", id: idOf(3), at: [0] },
+      ],
+    });
+    expect(run.cwPart.mock.calls[0][0].documents).not.toHaveProperty("bytes");
+    expect(answer.rows).toEqual([
+      expect.objectContaining({
+        start: startOf(2),
+        context: { service: "CW", box: "inbox" },
+        docNote: { changed: true },
+      }),
+      expect.objectContaining({
+        start: null,
+        printed: null,
+        context: { service: "CW", box: "outbox" },
+        docNote: { gone: true },
+      }),
+    ]);
+  });
+
+  it("gives a row no context where its source's rows say no box", async () => {
+    const rows = [listed(1, 40, "gas.outbox")];
+
+    answeringStarts([started(rows[0], 1)]);
+
+    const answer = await withStarts(windowed(rows), {
+      query: starts,
+      run: { ...run, source: { ...run.source, paths: new Map() } },
+      shorter: shorterOf(rows),
+    });
+
+    expect(answer.rows[0].context).toBeNull();
+  });
+
   it("ends a windowed page at the first row not read, in the page's order", async () => {
     const rows = [
       listed(1, 40, "gas.outbox"),
-      listed(2, 40, "cw.inbox"),
+      listed(2, 40, "gas.inbox"),
       listed(3, 40, "gas.outbox"),
     ];
     const shorter = shorterOf(rows);
 
-    answeringStarts([started(rows[0], 1), started(rows[2], 3)]);
-    run.cwPart.mockResolvedValue({ documents: [], ended: "time" });
+    answeringStarts([started(rows[0], 1), started(rows[2], 3)], "time");
 
     const answer = await withStarts(windowed(rows), {
       query: starts,
@@ -381,40 +426,32 @@ describe("withStarts", () => {
     expect(answer).toMatchObject({ partial: true, window: { to: 1 } });
   });
 
-  it("ends the page at Caseworking's first row when Caseworking refuses out of time", async () => {
-    const rows = [
-      listed(1, 40, "gas.outbox"),
-      listed(2, 40, "gas.inbox"),
-      listed(3, 40, "cw.inbox"),
-    ];
-    const shorter = shorterOf(rows);
+  it("ends the page at the first row when Caseworking refuses out of time", async () => {
+    const rows = [listed(1, 40, "cw.inbox"), listed(2, 40, "cw.inbox")];
 
-    answeringStarts([started(rows[0], 1), started(rows[1], 2)]);
     run.cwPart.mockRejectedValue(
       Object.assign(refuseQuery("TOO_SLOW"), { service: "CW" }),
     );
 
-    const answer = await withStarts(windowed(rows), {
+    const error = await withStarts(windowed(rows), {
       query: starts,
-      run,
-      shorter,
-    });
+      run: cwRun,
+      shorter: shorterOf(rows),
+    }).catch((caught) => caught);
 
-    expect(shorter).toHaveBeenCalledWith(2);
-    expect(answer.rows.map(({ id }) => id)).toEqual([idOf(1), idOf(2)]);
-    expect(answer).toMatchObject({ partial: true, window: { to: 2 } });
+    expect(refusalOf(error)).toBe("TOO_SLOW");
+    expect(error.service).toBe("CW");
   });
 
   it("fails a page when Caseworking fails other than out of time or work", async () => {
-    const rows = [listed(1, 40, "gas.outbox"), listed(2, 40, "cw.inbox")];
+    const rows = [listed(2, 40, "cw.inbox")];
     const failed = new Error("CW-BE explore failed: ERRORED");
 
-    answeringStarts([started(rows[0], 1)]);
     run.cwPart.mockRejectedValue(failed);
 
     const error = await withStarts(windowed(rows), {
       query: starts,
-      run,
+      run: cwRun,
       shorter: shorterOf(rows),
     }).catch((caught) => caught);
 
@@ -422,13 +459,27 @@ describe("withStarts", () => {
   });
 
   it.each([
-    ["GAS's", "gas.outbox", "time", "TOO_SLOW", undefined],
-    ["GAS's, out of work", "gas.outbox", "work", "TOO_COSTLY", undefined],
-    ["Caseworking's", "cw.inbox", "time", "TOO_SLOW", "CW"],
-    ["Caseworking's, out of work", "cw.inbox", "work", "TOO_COSTLY", "CW"],
+    ["GAS's", false, "gas.outbox", "time", "TOO_SLOW", undefined],
+    [
+      "GAS's, out of work",
+      false,
+      "gas.outbox",
+      "work",
+      "TOO_COSTLY",
+      undefined,
+    ],
+    ["Caseworking's", true, "cw.inbox", "time", "TOO_SLOW", "CW"],
+    [
+      "Caseworking's, out of work",
+      true,
+      "cw.inbox",
+      "work",
+      "TOO_COSTLY",
+      "CW",
+    ],
   ])(
     "refuses a page whose first row, %s, wasn't read",
-    async (_, box, ended, refusal, service) => {
+    async (_, upstream, box, ended, refusal, service) => {
       const rows = [listed(1, 40, box)];
 
       answeringStarts([], ended);
@@ -436,7 +487,7 @@ describe("withStarts", () => {
 
       const error = await withStarts(windowed(rows), {
         query: starts,
-        run,
+        run: upstream ? cwRun : run,
         shorter: shorterOf(rows),
       }).catch((caught) => caught);
 

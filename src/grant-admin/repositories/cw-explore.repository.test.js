@@ -206,7 +206,6 @@ describe("queryCwExplore", () => {
     const error = await failure(queryCwExplore({}, { timeLeftMs: 5000 }));
 
     expect(refusalOf(error)).toBe("TOO_MANY_TO_COUNT");
-    expect(error.service).toBe("CW");
     expect(error.message).not.toContain("sentinel");
   });
 
@@ -221,7 +220,6 @@ describe("queryCwExplore", () => {
     const error = await failure(queryCwExplore({}, { timeLeftMs: 5000 }));
 
     expect(refusalOf(error)).toBe("PATH_NOT_ALLOWED");
-    expect(error.service).toBe("CW");
   });
 
   it("reads a refusal it doesn't know as an error, and busy as busy", async () => {
@@ -324,11 +322,10 @@ describe("queryCwExplore", () => {
     ).toBeNull();
   });
 
-  it("refuses as too slow, naming Caseworking, when too little time is left to ask", async () => {
+  it("refuses as too slow when too little time is left to ask", async () => {
     const error = await failure(queryCwExplore({}, { timeLeftMs: 400 }));
 
     expect(refusalOf(error)).toBe("TOO_SLOW");
-    expect(error.service).toBe("CW");
     expect(wreck.post).not.toHaveBeenCalled();
   });
 
@@ -434,7 +431,6 @@ describe("queryCwExplore", () => {
       );
 
       expect(refusalOf(error)).toBe("ANSWER_TOO_LARGE");
-      expect(error.service).toBe("CW");
     });
   });
 
@@ -460,7 +456,6 @@ describe("queryCwExplore", () => {
       });
 
       expect(refusalOf(error)).toBe("MONGOD_ERROR");
-      expect(error.service).toBe("CW");
       expect(error.detail).toEqual({ fn: "count", type: "string", column: 2 });
     });
 

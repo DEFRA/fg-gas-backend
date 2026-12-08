@@ -34,14 +34,13 @@ import {
   withStarts,
   withoutDocuments,
 } from "../explore/documents.js";
-import { partsOf } from "../explore/federate.js";
+import { partsOf } from "../explore/parts.js";
 import { readQuery } from "../explore/language/query.js";
 import { isShownGone, showQueryOf, shownOnly } from "../explore/show.js";
 import { findOwnSource } from "../explore/sources.js";
 import { downloadEnding, downloadLines } from "../explore/stream.js";
-import { readsCaseworking } from "../explore/vocabulary.js";
+import { upstreamsReadBy } from "../explore/vocabulary.js";
 import { readAnswerWindows } from "../explore/windows.js";
-import { queryCwExplore } from "../repositories/cw-explore.repository.js";
 import { ndjsonOf } from "../services/ndjson.js";
 import {
   BAD_REQUEST,
@@ -50,25 +49,54 @@ import {
   answerWith,
   queryInvalid,
 } from "./explore-answers.js";
+import { EXPLORE_UPSTREAMS } from "./explore-upstreams.js";
 import { exploreVocabularyUseCase } from "./explore-vocabulary.use-case.js";
 import { loadExploreVocabulary } from "./load-explore-vocabulary.js";
 
-// One deadline for the whole request, CSV windows and Caseworking's part too,
+// One deadline for the whole request, CSV windows and an upstream's part too,
 // kept below GPA's own timeout so GAS answers first.
 const REQUEST_MS = 10_000;
 
 // ── Reading the parts ──
 
-const cwPart = (query, run) => {
-  if (run.cwFailure) {
-    throw run.cwFailure;
+// The service GAS's own sources are read in.
+const GAS = "GAS";
+
+// An upstream's part of a query, read there; its refusals name it. One that
+// didn't answer for its sources is refused with its failure.
+const asRefusedBy = (service) => (error) => {
+  throw refusalOf(error) ? Object.assign(error, { service }) : error;
+};
+
+const upstreamPartOf = (upstream) => (query, run) => {
+  const failure = run.failures.get(upstream.service);
+
+  if (failure) {
+    throw failure;
   }
 
-  return queryCwExplore(query, {
-    actor: run.actor,
-    timeLeftMs: timeLeftOf(run.meter),
-    signal: run.stop.signal,
-  });
+  return upstream
+    .query(query, {
+      actor: run.actor,
+      timeLeftMs: timeLeftOf(run.meter),
+      signal: run.stop.signal,
+    })
+    .catch(asRefusedBy(upstream.service));
+};
+
+const UPSTREAM_PARTS = new Map(
+  EXPLORE_UPSTREAMS.map((upstream) => [
+    upstream.service,
+    upstreamPartOf(upstream),
+  ]),
+);
+
+const upstreamPart = (service) => {
+  if (!UPSTREAM_PARTS.has(service)) {
+    throw new Error(`Explore reads no upstream ${service}`);
+  }
+
+  return UPSTREAM_PARTS.get(service);
 };
 
 const partsAnswered = async ({ query, run, csv, target }) =>
@@ -208,11 +236,13 @@ const auditedDownload = auditedStream(readAnswer, buildExploreAudit);
 const positionsIn = (text) =>
   text === undefined || text === null ? null : decodePositions(text);
 
-// The vocabulary is loaded within the request's deadline, Caseworking's
+// The vocabulary is loaded within the request's deadline, an upstream's
 // sources only for a query that may read one.
+const UPSTREAM_IDS = EXPLORE_UPSTREAMS.map(({ id }) => id);
+
 const checked = async (text, meter) => {
   const vocabulary = await loadExploreVocabulary({
-    withCw: readsCaseworking(text),
+    upstreams: upstreamsReadBy(text, UPSTREAM_IDS),
     timeLeftMs: timeLeftOf(meter),
   });
   const result = readQuery(text, vocabulary);
@@ -224,18 +254,22 @@ const checked = async (text, meter) => {
   return { ...result, vocabulary };
 };
 
+// GAS's own definition of a source it reads itself; none of an upstream's.
+const ownOf = (source) =>
+  source.service === GAS ? findOwnSource(source.local) : null;
+
 const runOf = ({ source, vocabulary, actor, meter, stop, signal }) => ({
   source,
   gone: signal ?? null,
-  own: findOwnSource(source.name),
+  own: ownOf(source),
   actor,
   meter,
   stop,
-  cwPart,
-  cwFailure: vocabulary.unavailable.get("cases") ?? null,
+  upstreamPart,
+  failures: vocabulary.failures,
 });
 
-// A request stops at its next check, Caseworking's part too, when the
+// A request stops at its next check, an upstream's part too, when the
 // caller gives up, has already, or another part has failed.
 const stopper = (signal, meter) => {
   const stop = new AbortController();
@@ -272,7 +306,7 @@ const askedQueryOf = (body, { query, shape }, csv) => ({
 
 // What one read asks, page, CSV or stream alike.
 const showRefused = (message) =>
-  answerWith(BAD_REQUEST, { reason: "QUERY_REFUSED", message, service: "GAS" });
+  answerWith(BAD_REQUEST, { reason: "QUERY_REFUSED", message, service: GAS });
 
 // Show it reads the run's row again with its record's document: by its
 // `_id`, its own filter kept to test the record on as fetched.
@@ -362,9 +396,9 @@ const read = async (args, checkedQuery, meter) => {
   return result;
 };
 
-// Caseworking's sources are read there: they count against its own room
+// An upstream's sources are read there: they count against its own room
 // here, never GAS's.
-const poolOf = (source) => (source.service === "CW" ? "CW" : "GAS");
+const poolOf = (source) => source.service;
 
 // ── Windows in turn ──
 

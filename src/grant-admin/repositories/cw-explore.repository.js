@@ -67,10 +67,9 @@ const detailOf = (detail, refusal) =>
     ? mongodDetailOf(detail ?? {})
     : residualDetailOf(detail ?? {});
 
-const byCw = (error) => Object.assign(error, { service: "CW" });
-
 // Only the refusal's code, and its detail, are read from Caseworking's
-// answer; GAS words the message itself.
+// answer; GAS words the message itself, and names Caseworking as the
+// service that refused it where it reads Caseworking's part.
 const refused = (error) => {
   const { reason, refusal, detail } = bodyOf(error) ?? {};
 
@@ -79,7 +78,7 @@ const refused = (error) => {
   }
 
   return REFUSALS.includes(refusal)
-    ? byCw(refuseQuery(refusal, detailOf(detail, refusal)))
+    ? refuseQuery(refusal, detailOf(detail, refusal))
     : cwFailure("ERRORED");
 };
 
@@ -94,7 +93,7 @@ const busyOf = (error) => {
 
 const EXPLORE_FAILURES = {
   [BAD_REQUEST]: refused,
-  [TOO_MANY_REQUESTS]: (error) => byCw(refuseQuery(busyOf(error))),
+  [TOO_MANY_REQUESTS]: (error) => refuseQuery(busyOf(error)),
   otherwise: () => new Error("CW-BE explore failed"),
 };
 
@@ -116,7 +115,8 @@ const readOrFail = (schema, payload) => {
   return value;
 };
 
-// What Caseworking can be asked: its sources.
+// What Caseworking can be asked: its sources, and the engine it runs them
+// on.
 export const findCwExploreSources = () =>
   cwRequest("get", "/actuators/explore/sources", EXPLORE_LABEL, {
     failures: EXPLORE_FAILURES,
@@ -157,11 +157,11 @@ export const maxBytesOf = (query) =>
     ? fetchedBytesOf(query)
     : (query.cellBytes ?? CELLS_HELD_BYTES));
 
-const tooLargeAnswer = () => byCw(refuseQuery("ANSWER_TOO_LARGE"));
+const tooLargeAnswer = () => refuseQuery("ANSWER_TOO_LARGE");
 
 export const queryCwExplore = (query, { actor, timeLeftMs, signal }) => {
   if (timeLeftMs <= MARGIN_MS) {
-    return Promise.reject(byCw(refuseQuery("TOO_SLOW")));
+    return Promise.reject(refuseQuery("TOO_SLOW"));
   }
 
   return cwRequest("post", "/actuators/explore/query", EXPLORE_LABEL, {

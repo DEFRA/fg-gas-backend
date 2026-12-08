@@ -131,7 +131,7 @@ afterAll(async () => {
 
 it("answers documents, Show it, Download JSON and groups through the read-only view alone, writing nothing", async () => {
   const spied = spyCollections();
-  const text = "db.agreements.find({ state: 'offered' })";
+  const text = "db.gas.agreements.find({ state: 'offered' })";
 
   const page = await ask(text, { documents: true });
   const shown = await ask(text, {
@@ -146,7 +146,7 @@ it("answers documents, Show it, Download JSON and groups through the read-only v
     (await ask(text, { csv: true, documents: true, stream: true })).stream,
   );
   const grouped = await ask(
-    "db.agreements.aggregate([{ $group: { _id: '$state', n: { $count: {} } } }])",
+    "db.gas.agreements.aggregate([{ $group: { _id: '$state', n: { $count: {} } } }])",
   );
 
   expect(page.rows).toHaveLength(2);
@@ -162,7 +162,7 @@ it("answers documents, Show it, Download JSON and groups through the read-only v
 
 it("says a Show it row without documents asked, as for the Table, changed when its record no longer passes the run's filter", async () => {
   const spied = spyCollections();
-  const text = "db.agreements.find({ state: 'offered' })";
+  const text = "db.gas.agreements.find({ state: 'offered' })";
   const showOf = (_id) => ({
     show: {
       id: BSON.serialize({ _id }).toString("base64"),
@@ -186,7 +186,7 @@ it("says a Show it row without documents asked, as for the Table, changed when i
 it.each(["state", "terms"])(
   "shows the row $unwind makes of a record whose %s isn't a list, at no position",
   async (path) => {
-    const text = `db.agreements.aggregate([{ $match: { state: 'offered' } }, { $unwind: '$${path}' }])`;
+    const text = `db.gas.agreements.aggregate([{ $match: { state: 'offered' } }, { $unwind: '$${path}' }])`;
 
     const page = await ask(text, { documents: true });
     const shown = await ask(text, {
@@ -207,11 +207,11 @@ it.each(["state", "terms"])(
 
 it("answers a bucket source's documents, Show it by _id and Download JSON through the read-only view alone, writing nothing", async () => {
   const spied = spyCollections();
-  const text = "db.applications.find({ code: 'test-grant' })";
+  const text = "db.gas.applications.find({ code: 'test-grant' })";
 
   const page = await ask(text, { documents: true });
   const byId = await ask(
-    `db.applications.find({ _id: ObjectId('${applicationIds[0].toHexString()}') })`,
+    `db.gas.applications.find({ _id: ObjectId('${applicationIds[0].toHexString()}') })`,
     { documents: true },
   );
   const shown = await ask(text, {

@@ -1,22 +1,19 @@
 import { knownValuesOf } from "../../common/explore/describe.js";
 import { logger } from "../../common/logger.js";
 import { parsePath } from "../../common/explore/paths.js";
+import { engine } from "../explore/engine.js";
 import { questionPaths } from "../explore/question-paths.js";
-import { ownSources } from "../explore/sources.js";
+import { ownSources, qualifiedNameOf } from "../explore/sources.js";
 import { buildVocabulary } from "../explore/vocabulary.js";
 import { findGrantQuestionSchemas } from "../../grants/services/config-version.service.js";
-import {
-  cwExploreFailure,
-  findCwExploreSources,
-} from "../repositories/cw-explore.repository.js";
+import { EXPLORE_UPSTREAMS } from "./explore-upstreams.js";
 
 const MINUTE_MS = 60 * 1000;
 const ANSWERS_MINUTES = 5;
 const ANSWERS_TTL_MS = ANSWERS_MINUTES * MINUTE_MS;
-const CW_TTL_MS = MINUTE_MS;
+const UPSTREAM_TTL_MS = MINUTE_MS;
 
 let answers = null;
-let cw = null;
 let values = null;
 
 const isFresh = (cached, ttl) =>
@@ -111,50 +108,105 @@ const loadAnswers = async (timeLeftMs) =>
     ? answers.paths
     : answerPathsFrom(await within(readingAnswers(), timeLeftMs));
 
-const readingCw = shared(async () => {
-  const sources = await findCwExploreSources();
+// Each upstream's last sources answer, by its id, as `{ at, sources, good }`:
+// `good` when it runs GAS's engine. It stays after a failure, so the sources
+// it named are refused with why rather than unknown.
+const lastAnswers = new Map();
+const readings = new Map();
 
-  cw = { at: Date.now(), sources };
+const ENGINE_MISMATCH = "ENGINE_MISMATCH";
 
-  return sources;
-});
+// An upstream whose engine isn't GAS's can't be asked a query GAS checked:
+// its answer is kept only for the sources it names.
+const readSources = (upstream) => async () => {
+  const answer = await upstream.findSources();
+  const good = answer.engine === engine;
 
-const cwFrom = ({ value, error }) => {
-  if (error) {
-    return { cw: null, cwFailure: error };
+  lastAnswers.set(upstream.id, {
+    at: Date.now(),
+    sources: answer.sources,
+    good,
+  });
+
+  if (!good) {
+    logger.error(
+      `Explore sources of ${upstream.label} refused: engine ${answer.engine ?? "missing"}, not ${engine}`,
+    );
+
+    throw upstream.failure(ENGINE_MISMATCH);
   }
 
-  return value === OUT_OF_TIME
-    ? { cw: null, cwFailure: cwExploreFailure("TIMED_OUT") }
-    : { cw: value };
+  return answer.sources;
 };
+
+const readingOf = (upstream) => {
+  if (!readings.has(upstream.id)) {
+    readings.set(upstream.id, shared(readSources(upstream)));
+  }
+
+  return readings.get(upstream.id);
+};
+
+const knownOf = (upstream) => lastAnswers.get(upstream.id)?.sources ?? [];
+
+const upstreamFrom = (upstream, { value, error }) => {
+  if (!error && value !== OUT_OF_TIME) {
+    return { upstream, sources: value };
+  }
+
+  return {
+    upstream,
+    failure: error ?? upstream.failure("TIMED_OUT"),
+    known: knownOf(upstream),
+  };
+};
+
+const isGoodAndFresh = (last) =>
+  isFresh(last ?? null, UPSTREAM_TTL_MS) && last.good;
 
 // A good answer is kept a minute; a failure never is.
-const loadCw = async (timeLeftMs) =>
-  isFresh(cw, CW_TTL_MS)
-    ? { cw: cw.sources }
-    : cwFrom(await within(readingCw(), timeLeftMs));
+const loadUpstream = async (upstream, timeLeftMs) => {
+  const last = lastAnswers.get(upstream.id);
 
-const NOT_ASKED = { cw: null, cwFailure: cwExploreFailure("ERRORED") };
-
-const cwPartFor = (withCw, timeLeftMs) =>
-  withCw ? loadCw(timeLeftMs) : NOT_ASKED;
-
-// `withCw` false leaves Caseworking's sources unasked, for a query that
-// reads none of them. `timeLeftMs` bounds both reads.
-export const loadExploreVocabulary = async ({
-  withCw = true,
-  timeLeftMs = Infinity,
-} = {}) => {
-  const [paths, cwPart] = await Promise.all([
-    loadAnswers(timeLeftMs),
-    cwPartFor(withCw, timeLeftMs),
-  ]);
-
-  return buildVocabulary({ own: ownSources(), answers: paths, ...cwPart });
+  return isGoodAndFresh(last)
+    ? { upstream, sources: last.sources }
+    : upstreamFrom(upstream, await within(readingOf(upstream)(), timeLeftMs));
 };
 
-// The known values of GAS's own closed paths, by source then path, kept
+const notAsked = (upstream) => ({
+  upstream,
+  failure: upstream.failure("ERRORED"),
+  known: [],
+});
+
+const upstreamPartFor = (asked, timeLeftMs) => (upstream) =>
+  asked.includes(upstream.id)
+    ? loadUpstream(upstream, timeLeftMs)
+    : notAsked(upstream);
+
+const ALL_UPSTREAMS = EXPLORE_UPSTREAMS.map(({ id }) => id);
+
+// `upstreams` names, by id, the upstreams whose sources are asked for; the
+// others are left unasked, for a query that reads none of theirs.
+// `timeLeftMs` bounds every read.
+export const loadExploreVocabulary = async ({
+  upstreams = ALL_UPSTREAMS,
+  timeLeftMs = Infinity,
+} = {}) => {
+  const [paths, ...answered] = await Promise.all([
+    loadAnswers(timeLeftMs),
+    ...EXPLORE_UPSTREAMS.map(upstreamPartFor(upstreams, timeLeftMs)),
+  ]);
+
+  return buildVocabulary({
+    own: ownSources(),
+    answers: paths,
+    upstreams: answered,
+  });
+};
+
+// The known values of GAS's own closed paths, by qualified source name then
+// path, kept
 // as long as the answer paths.
 export const loadExploreValues = async () => {
   if (!isFresh(values, ANSWERS_TTL_MS)) {
@@ -163,7 +215,9 @@ export const loadExploreValues = async () => {
 
     values = {
       at: Date.now(),
-      bySource: new Map(sources.map(({ name }, n) => [name, known[n]])),
+      bySource: new Map(
+        sources.map((source, n) => [qualifiedNameOf(source), known[n]]),
+      ),
     };
   }
 
@@ -213,10 +267,10 @@ export const keptVocabulary = (build) => {
 
 export const forgetExploreVocabulary = () => {
   answers = null;
-  cw = null;
   values = null;
   readingAnswers.forget();
-  readingCw.forget();
+  lastAnswers.clear();
+  readings.clear();
   kept = null;
   building = null;
 };

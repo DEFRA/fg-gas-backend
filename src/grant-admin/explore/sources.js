@@ -3,7 +3,6 @@ import {
   findExploreSource,
   listExploreSources,
 } from "../../common/explore-sources/registry.js";
-import { SOURCES } from "./language/allowlist.js";
 
 const withBucket = (box) => ({
   ...box,
@@ -26,7 +25,27 @@ const resolved = (source) => ({
   ...(source.attach && { attach: source.attach.map(attachedFrom) }),
 });
 
-const inOrder = (a, b) => SOURCES.indexOf(a.name) - SOURCES.indexOf(b.name);
+// A source's name as a query says it, in its namespace: `gas.applications`.
+// Its own `name` is the one its module registered it by.
+export const qualifiedNameOf = (source) => `${source.namespace}.${source.name}`;
+
+// GAS's own sources in the order the vocabulary lists them, one not named
+// here after them.
+const ORDER = [
+  "gas.applications",
+  "gas.grants",
+  "gas.events",
+  "gas.agreements",
+  "gas.payments",
+];
+
+const placeOf = (source) => {
+  const place = ORDER.indexOf(qualifiedNameOf(source));
+
+  return place === -1 ? ORDER.length : place;
+};
+
+const inOrder = (a, b) => placeOf(a) - placeOf(b);
 
 export const ownSources = () =>
   listExploreSources().toSorted(inOrder).map(resolved);

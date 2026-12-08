@@ -587,6 +587,7 @@ describe("fg-gas-backend consumer of fg-cw-backend's case actuators", () => {
           willRespondWith: {
             status: 200,
             body: {
+              engine: regex("^[0-9a-f]{64}$", "0".repeat(64)),
               sources: eachLike({
                 name: like("cases"),
                 label: like("Cases, in Caseworking"),
@@ -774,7 +775,6 @@ describe("fg-gas-backend consumer of fg-cw-backend's case actuators", () => {
 
           expect(error).toMatchObject({
             refusal: "GROUP_NEEDS_EXACT",
-            service: "CW",
             detail: {
               why: "NOT_INDEXED",
               path: "payload.answers.applicant.business.name",
@@ -807,7 +807,7 @@ describe("fg-gas-backend consumer of fg-cw-backend's case actuators", () => {
             queryCwExplore(QUERY, { actor: ACTOR, timeLeftMs: 5000 }),
           ).catch((e) => e);
 
-          expect(error).toMatchObject({ refusal: "BUSY", service: "CW" });
+          expect(error).toMatchObject({ refusal: "BUSY" });
         },
       ));
   });

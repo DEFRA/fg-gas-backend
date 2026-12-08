@@ -9,14 +9,14 @@ const readOf = (text) => readQuery(text, vocabulary);
 
 describe("isLimitTyped", () => {
   it.each([
-    ["db.applications.find({}).limit(10)", true],
+    ["db.gas.applications.find({}).limit(10)", true],
     [
-      "db.applications.aggregate([{ $group: { _id: '$code' } }, { $limit: 3 }])",
+      "db.gas.applications.aggregate([{ $group: { _id: '$code' } }, { $limit: 3 }])",
       true,
     ],
-    ["db.applications.find({})", false],
-    ["db.applications.aggregate([{ $group: { _id: '$code' } }])", false],
-    ["db.applications.distinct('code')", false],
+    ["db.gas.applications.find({})", false],
+    ["db.gas.applications.aggregate([{ $group: { _id: '$code' } }])", false],
+    ["db.gas.applications.distinct('code')", false],
   ])("%s: %s", (text, typed) => {
     expect(isLimitTyped(readOf(text).tree)).toBe(typed);
   });

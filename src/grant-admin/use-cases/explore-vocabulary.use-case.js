@@ -14,12 +14,13 @@ const build = async () => {
 
   return {
     vocabulary: publicVocabulary(loaded, values),
-    failed: loaded.unavailable.size > 0,
+    failed: loaded.failures.size > 0,
   };
 };
 
 // The sources and paths a query may name, closed paths with their known
-// values, for the editor. A source whose service didn't answer is left out.
+// values, for the editor, each by its qualified name. A source whose service
+// didn't answer is left out.
 export const exploreVocabularyUseCase = async () => {
   const vocabulary = await keptVocabulary(build);
 

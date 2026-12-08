@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerGasExploreSources } from "../../../test/helpers/explore-sources.js";
+import { logger } from "../../common/logger.js";
 import { findGrantQuestionSchemas } from "../../grants/services/config-version.service.js";
+import { engine } from "../explore/engine.js";
 import {
   cwExploreFailure,
   findCwExploreSources,
@@ -22,6 +24,7 @@ vi.mock("../repositories/cw-explore.repository.js", async (importOriginal) => ({
 }));
 
 const CW = {
+  engine,
   sources: [
     {
       name: "cases",
@@ -76,7 +79,7 @@ describe("loadExploreVocabulary", () => {
     findCwExploreSources.mockResolvedValue(CW);
 
     const vocabulary = await loadExploreVocabulary();
-    const applications = vocabulary.sources.get("applications");
+    const applications = vocabulary.sources.get("gas.applications");
 
     expect(applications.paths.get("phases.answers.referenceNumber")).toEqual({
       path: "phases.answers.referenceNumber",
@@ -101,6 +104,7 @@ describe("loadExploreVocabulary", () => {
 
   it("reads a sources answer with _id typed objectId and indexed by id", async () => {
     findCwExploreSources.mockResolvedValueOnce({
+      engine,
       sources: [
         {
           ...CW.sources[0],
@@ -120,7 +124,7 @@ describe("loadExploreVocabulary", () => {
 
     const vocabulary = await loadExploreVocabulary();
 
-    expect(vocabulary.sources.get("cases").paths.get("_id")).toMatchObject({
+    expect(vocabulary.sources.get("cw.cases").paths.get("_id")).toMatchObject({
       type: "objectId",
       index: "id",
     });
@@ -142,10 +146,8 @@ describe("loadExploreVocabulary", () => {
 
     const failed = await loadExploreVocabulary();
 
-    expect(failed.unavailable.get("cases").output.payload.reason).toBe(
-      "TIMED_OUT",
-    );
-    expect((await loadExploreVocabulary()).sources.has("cases")).toBe(true);
+    expect(failed.failures.get("CW").output.payload.reason).toBe("TIMED_OUT");
+    expect((await loadExploreVocabulary()).sources.has("cw.cases")).toBe(true);
   });
 
   it("builds the vocabulary without answer suggestions when the definitions can't be read, and keeps no failure", async () => {
@@ -154,24 +156,77 @@ describe("loadExploreVocabulary", () => {
 
     const failed = await loadExploreVocabulary();
 
-    expect(failed.sources.get("applications").paths.size).toBeGreaterThan(0);
+    expect(failed.sources.get("gas.applications").paths.size).toBeGreaterThan(
+      0,
+    );
     expect(
-      [...failed.sources.get("applications").paths.keys()].some((path) =>
+      [...failed.sources.get("gas.applications").paths.keys()].some((path) =>
         path.startsWith("phases.answers."),
       ),
     ).toBe(false);
     expect(
       (await loadExploreVocabulary()).sources
-        .get("applications")
+        .get("gas.applications")
         .paths.has("phases.answers.referenceNumber"),
     ).toBe(true);
   });
 
+  it("keeps the sources Caseworking last named, refused with why, when it fails after answering", async () => {
+    vi.useFakeTimers();
+    findCwExploreSources.mockResolvedValueOnce(CW);
+    await loadExploreVocabulary();
+    vi.advanceTimersByTime(60_000);
+    findCwExploreSources.mockRejectedValueOnce(cwExploreFailure("ERRORED"));
+
+    const failed = await loadExploreVocabulary();
+    vi.useRealTimers();
+
+    expect(failed.sources.has("cw.cases")).toBe(false);
+    expect(failed.unavailable.get("cw.cases").output.payload.reason).toBe(
+      "ERRORED",
+    );
+    expect(failed.failures.get("CW").output.payload.reason).toBe("ERRORED");
+  });
+
+  it("leaves Caseworking's sources out when it has never answered", async () => {
+    findCwExploreSources.mockRejectedValueOnce(cwExploreFailure("ERRORED"));
+
+    const failed = await loadExploreVocabulary();
+
+    expect(failed.sources.has("cw.cases")).toBe(false);
+    expect(failed.unavailable.size).toBe(0);
+    expect(failed.failures.get("CW").output.payload.reason).toBe("ERRORED");
+  });
+
+  it.each([
+    ["a different engine", "0".repeat(64)],
+    ["no engine", undefined],
+  ])(
+    "refuses Caseworking's sources, logging why, when it answers %s",
+    async (_, answered) => {
+      findCwExploreSources.mockResolvedValue({ ...CW, engine: answered });
+
+      const vocabulary = await loadExploreVocabulary();
+
+      expect(vocabulary.sources.has("cw.cases")).toBe(false);
+      expect(
+        vocabulary.unavailable.get("cw.cases").output.payload,
+      ).toMatchObject({ hop: "CW-BE", reason: "ENGINE_MISMATCH" });
+      expect(logger.error).toHaveBeenCalledWith(
+        `Explore sources of Caseworking refused: engine ${answered ?? "missing"}, not ${engine}`,
+      );
+
+      await loadExploreVocabulary();
+
+      expect(findCwExploreSources).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it("asks Caseworking nothing for a query that reads none of its sources", async () => {
-    const vocabulary = await loadExploreVocabulary({ withCw: false });
+    const vocabulary = await loadExploreVocabulary({ upstreams: [] });
 
     expect(findCwExploreSources).not.toHaveBeenCalled();
-    expect(vocabulary.sources.has("applications")).toBe(true);
+    expect(vocabulary.sources.has("gas.applications")).toBe(true);
   });
 
   it("shares a read already in flight", async () => {
@@ -200,12 +255,12 @@ describe("loadExploreVocabulary", () => {
       await vi.advanceTimersByTimeAsync(1_000);
       const vocabulary = await loading;
 
-      expect(vocabulary.unavailable.get("cases").output.payload.reason).toBe(
+      expect(vocabulary.failures.get("CW").output.payload.reason).toBe(
         "TIMED_OUT",
       );
       expect(
         vocabulary.sources
-          .get("applications")
+          .get("gas.applications")
           .paths.has("phases.answers.referenceNumber"),
       ).toBe(false);
     });
@@ -219,15 +274,15 @@ describe("exploreVocabularyUseCase", () => {
     const vocabulary = await exploreVocabularyUseCase();
 
     expect(vocabulary.sources.map(({ name }) => name)).toEqual([
-      "applications",
-      "cases",
-      "grants",
-      "events",
-      "agreements",
-      "payments",
+      "gas.applications",
+      "gas.grants",
+      "gas.events",
+      "gas.agreements",
+      "gas.payments",
+      "cw.cases",
     ]);
-    expect(vocabulary.sources[1]).toEqual({
-      name: "cases",
+    expect(vocabulary.sources[5]).toEqual({
+      name: "cw.cases",
       label: "Cases",
       time: "createdAt",
       paths: [
@@ -336,10 +391,12 @@ describe("exploreVocabularyUseCase kept", () => {
     findCwExploreSources.mockResolvedValue(CW);
     await ask();
     await vi.waitFor(async () =>
-      expect((await ask()).sources.map(({ name }) => name)).toContain("cases"),
+      expect((await ask()).sources.map(({ name }) => name)).toContain(
+        "cw.cases",
+      ),
     );
 
-    expect(first.sources.map(({ name }) => name)).not.toContain("cases");
+    expect(first.sources.map(({ name }) => name)).not.toContain("cw.cases");
     vi.useRealTimers();
   });
 });

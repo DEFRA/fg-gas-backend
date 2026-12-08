@@ -91,6 +91,28 @@ const CW_SOURCES = {
         known("createdAt", { type: "date", index: "time", stored: "date" }),
       ],
     },
+    {
+      name: "events",
+      label: "Events, in Caseworking",
+      service: "CW",
+      size: "big",
+      noun: { one: "event", many: "events" },
+      star: ["publicationDate", "eventType", "status"],
+      time: "publicationDate",
+      answersAt: null,
+      paths: [
+        known("_id", { type: "objectId", index: "id" }),
+        known("publicationDate", {
+          type: "date",
+          index: "time",
+          stored: "date",
+        }),
+        known("service", { index: "box", closed: true }),
+        known("box", { index: "box", closed: true }),
+        known("status", { index: "fact" }),
+        known("lastError.message"),
+      ],
+    },
   ],
 };
 
@@ -154,6 +176,8 @@ const VOCABULARY = { sources: [] };
 
 let cw;
 
+const CW = { id: "cw", service: "CW" };
+
 beforeEach(() => {
   registerGasExploreSources();
   forgetExploreVocabulary();
@@ -162,8 +186,15 @@ beforeEach(() => {
     buildVocabulary({
       own: ownSources(),
       answers: ANSWERS,
-      cw,
-      cwFailure: cw ? null : cwExploreFailure("TIMED_OUT"),
+      upstreams: [
+        cw
+          ? { upstream: CW, sources: cw.sources }
+          : {
+              upstream: CW,
+              failure: cwExploreFailure("TIMED_OUT"),
+              known: CW_SOURCES.sources,
+            },
+      ],
     }),
   );
   writeAuditEvent.mockResolvedValue();
@@ -172,7 +203,7 @@ beforeEach(() => {
 
 describe("exploreQueryUseCase", () => {
   it("refuses a query that doesn't parse with where, reading and auditing nothing", async () => {
-    const text = `db.applications.find({ '${BUSINESS}': '${SENTINEL}`;
+    const text = `db.gas.applications.find({ '${BUSINESS}': '${SENTINEL}`;
     const error = await failure(ask(text));
 
     expect(error.output.statusCode).toBe(400);
@@ -196,7 +227,7 @@ describe("exploreQueryUseCase", () => {
     runPart.mockResolvedValue(exactPart("gas.agreements", []));
 
     const answer = await ask(
-      "db.agreements.find({}, { agreementNumber: 1, 'payload.bank.sortCode': 1, colour: 1 })",
+      "db.gas.agreements.find({}, { agreementNumber: 1, 'payload.bank.sortCode': 1, colour: 1 })",
     );
 
     expect(answer.unseen).toEqual(["payload.bank.sortCode", "colour"]);
@@ -204,10 +235,10 @@ describe("exploreQueryUseCase", () => {
   });
 
   it.each([
-    ["db.applications.find({ 'a..b': 1 })", "a..b"],
-    ["db.applications.find({ _id: 'x' })", "_id"],
-    ["db.applications.find({ _id: ObjectId('x') })", "_id"],
-    ["db.cases.find({}, { 'a.$ref': 1 })", "$ref"],
+    ["db.gas.applications.find({ 'a..b': 1 })", "a..b"],
+    ["db.gas.applications.find({ _id: 'x' })", "_id"],
+    ["db.gas.applications.find({ _id: ObjectId('x') })", "_id"],
+    ["db.cw.cases.find({}, { 'a.$ref': 1 })", "$ref"],
   ])("refuses %s, reading and auditing nothing", async (text) => {
     const error = await failure(ask(text));
 
@@ -219,7 +250,7 @@ describe("exploreQueryUseCase", () => {
 
   it("refuses a text bound on a time Caseworking stores as a date", async () => {
     const error = await failure(
-      ask("db.cases.find({ createdAt: { $gte: '2026-11-01' } })"),
+      ask("db.cw.cases.find({ createdAt: { $gte: '2026-11-01' } })"),
     );
 
     expect(error.output.payload.error.message).toBe(
@@ -228,9 +259,9 @@ describe("exploreQueryUseCase", () => {
   });
 
   it("checks without reading, and names the source", async () => {
-    expect(await ask("db.payments.find()", { check: true })).toEqual({
+    expect(await ask("db.gas.payments.find()", { check: true })).toEqual({
       ok: true,
-      source: "payments",
+      source: "gas.payments",
       vocabulary: VOCABULARY,
     });
     expect(runPart).not.toHaveBeenCalled();
@@ -241,11 +272,11 @@ describe("exploreQueryUseCase", () => {
     runPart.mockResolvedValue(exactPart("gas.applications", [row(5, 1)], 1));
 
     const answer = await ask(
-      `db.applications.find({ code: 'grasslands', '${BUSINESS}': /${SENTINEL}/i }, { clientRef: 1, parcels: { $size: '$phases.answers.parcels.parcelId' } }) // ${SENTINEL}`,
+      `db.gas.applications.find({ code: 'grasslands', '${BUSINESS}': /${SENTINEL}/i }, { clientRef: 1, parcels: { $size: '$phases.answers.parcels.parcelId' } }) // ${SENTINEL}`,
     );
 
     expect(answer).toMatchObject({
-      source: { name: "applications", noun: "application" },
+      source: { name: "gas.applications", noun: "application" },
       read: "exact",
       count: { n: 1, capped: false },
       groups: false,
@@ -281,12 +312,12 @@ describe("exploreQueryUseCase", () => {
         {
           entity: "EXPLORE_SOURCE",
           action: "EXPLORE_QUERY",
-          entityid: "applications",
+          entityid: "gas.applications",
         },
       ],
     });
     expect(event.details).toEqual({
-      source: "applications",
+      source: "gas.applications",
       resultCount: 1,
       download: null,
       outcome: "ANSWERED",
@@ -302,7 +333,7 @@ describe("exploreQueryUseCase", () => {
 
     const error = await failure(
       ask(
-        "db.applications.find({ code: 'x' }, { clientRef: 1 }).sort({ clientRef: 1 })",
+        "db.gas.applications.find({ code: 'x' }, { clientRef: 1 }).sort({ clientRef: 1 })",
       ),
     );
 
@@ -328,7 +359,7 @@ describe("exploreQueryUseCase", () => {
     runPart.mockRejectedValue(refuseQuery(code));
 
     const error = await failure(
-      ask("db.agreements.find({}, { agreementNumber: 1 })"),
+      ask("db.gas.agreements.find({}, { agreementNumber: 1 })"),
     );
 
     expect(error.output.statusCode).toBe(status);
@@ -345,13 +376,13 @@ describe("exploreQueryUseCase", () => {
 
     const held = ["a", "b"].map((n) =>
       ask(
-        "db.agreements.find({}, { agreementNumber: 1 })",
+        "db.gas.agreements.find({}, { agreementNumber: 1 })",
         {},
         { actorId: `${n}${ACTOR_ID.slice(1)}` },
       ),
     );
     const error = await failure(
-      ask("db.agreements.find({}, { agreementNumber: 1 })"),
+      ask("db.gas.agreements.find({}, { agreementNumber: 1 })"),
     );
 
     expect(error.output.statusCode).toBe(429);
@@ -380,16 +411,16 @@ describe("exploreQueryUseCase", () => {
 
     const actor = (n) => ({ actorId: `${n}${ACTOR_ID.slice(1)}` });
     const held = [
-      ask("db.agreements.find({}, { agreementNumber: 1 })", {}, actor("a")),
-      ask("db.agreements.find({}, { agreementNumber: 1 })", {}, actor("b")),
-      ask("db.cases.find({}, { caseRef: 1 })", {}, actor("c")),
-      ask("db.cases.find({}, { caseRef: 1 })", {}, actor("d")),
+      ask("db.gas.agreements.find({}, { agreementNumber: 1 })", {}, actor("a")),
+      ask("db.gas.agreements.find({}, { agreementNumber: 1 })", {}, actor("b")),
+      ask("db.cw.cases.find({}, { caseRef: 1 })", {}, actor("c")),
+      ask("db.cw.cases.find({}, { caseRef: 1 })", {}, actor("d")),
     ];
 
     await vi.waitFor(() => expect(finishes).toHaveLength(4));
 
     const error = await failure(
-      ask("db.cases.find({}, { caseRef: 1 })", {}, actor("e")),
+      ask("db.cw.cases.find({}, { caseRef: 1 })", {}, actor("e")),
     );
 
     expect(error.output.payload).toMatchObject({
@@ -412,9 +443,9 @@ describe("exploreQueryUseCase", () => {
 
     runPart.mockReturnValue(new Promise((resolve) => (finish = resolve)));
 
-    const first = ask("db.agreements.find({}, { agreementNumber: 1 })");
+    const first = ask("db.gas.agreements.find({}, { agreementNumber: 1 })");
     const second = await failure(
-      ask("db.agreements.find({}, { agreementNumber: 1 })"),
+      ask("db.gas.agreements.find({}, { agreementNumber: 1 })"),
     );
 
     expect(second.output.statusCode).toBe(429);
@@ -432,7 +463,7 @@ describe("exploreQueryUseCase", () => {
     await first;
     runPart.mockResolvedValue(exactPart("gas.agreements", []));
     await expect(
-      ask("db.agreements.find({}, { agreementNumber: 1 })"),
+      ask("db.gas.agreements.find({}, { agreementNumber: 1 })"),
     ).resolves.toMatchObject({
       read: "exact",
     });
@@ -442,7 +473,7 @@ describe("exploreQueryUseCase", () => {
     queryCwExplore.mockResolvedValue(exactPart("cw.cases", [row(5, 1, "CW")]));
 
     await ask(
-      "db.cases.find({ workflowCode: 'w' }, { caseRef: 1, 'payload.answers.applicant.business.name': 1 })",
+      "db.cw.cases.find({ workflowCode: 'w' }, { caseRef: 1, 'payload.answers.applicant.business.name': 1 })",
     );
 
     expect(queryCwExplore).toHaveBeenCalledWith(
@@ -468,7 +499,7 @@ describe("exploreQueryUseCase", () => {
     queryCwExplore.mockResolvedValue(exactPart("cw.cases", []));
 
     await ask(
-      "db.cases.find({ 'payload.answers.applicant.business.email': /x/ })",
+      "db.cw.cases.find({ 'payload.answers.applicant.business.email': /x/ })",
     );
 
     expect(queryCwExplore.mock.calls[0][0].where.path).toBe(
@@ -477,12 +508,10 @@ describe("exploreQueryUseCase", () => {
   });
 
   it("words Caseworking refusing a malformed path, naming Caseworking", async () => {
-    queryCwExplore.mockRejectedValue(
-      Object.assign(refuseQuery("PATH_NOT_ALLOWED"), { service: "CW" }),
-    );
+    queryCwExplore.mockRejectedValue(refuseQuery("PATH_NOT_ALLOWED"));
 
     const error = await failure(
-      ask("db.cases.find({ workflowCode: 'w' }, { caseRef: 1 })"),
+      ask("db.cw.cases.find({ workflowCode: 'w' }, { caseRef: 1 })"),
     );
 
     expect(error.output.payload).toEqual({
@@ -498,7 +527,7 @@ describe("exploreQueryUseCase", () => {
     runPart.mockResolvedValue(exactPart("gas.applications", []));
 
     const answer = await ask(
-      "db.applications.find({ 'phases.answers.aplicant.name': 'x', 'identifiers.sbi': '1' }, { 'phases.answers': 1, 'agreements.FPTT1.latestStatus': 1 })",
+      "db.gas.applications.find({ 'phases.answers.aplicant.name': 'x', 'identifiers.sbi': '1' }, { 'phases.answers': 1, 'agreements.FPTT1.latestStatus': 1 })",
     );
 
     expect(answer.unseen).toEqual(["phases.answers.aplicant.name"]);
@@ -507,7 +536,7 @@ describe("exploreQueryUseCase", () => {
   it("names Caseworking when it didn't answer for its own source, before reading", async () => {
     cw = null;
 
-    const error = await failure(ask("db.cases.find({}, { caseRef: 1 })"));
+    const error = await failure(ask("db.cw.cases.find({}, { caseRef: 1 })"));
 
     expect(error.output.payload).toMatchObject({
       statusCode: 502,
@@ -518,40 +547,44 @@ describe("exploreQueryUseCase", () => {
   });
 
   describe("events", () => {
-    it("reads both services and merges their rows newest first, counts added", async () => {
+    it("reads GAS's events in GAS's own boxes alone, never asking Caseworking", async () => {
+      cw = null;
       runPart.mockResolvedValue(
         exactPart("gas.outbox", [row(5, 1), row(3, 2)], 2),
       );
+
+      const answer = await ask(
+        "db.gas.events.find({ status: 'DEAD_LETTER' }, { publicationDate: 1 })",
+      );
+
+      expect(answer.rows.map(({ open }) => open.service)).toEqual([
+        "GAS",
+        "GAS",
+      ]);
+      expect(answer.count).toEqual({ n: 2, capped: false });
+      expect(queryCwExplore).not.toHaveBeenCalled();
+    });
+
+    it("reads Caseworking's events in Caseworking alone, by the name it knows", async () => {
       queryCwExplore.mockResolvedValue(
         exactPart("cw.outbox", [row(4, 3, "CW")], 7),
       );
 
       const answer = await ask(
-        "db.events.find({ status: 'DEAD_LETTER' }, { publicationDate: 1 })",
+        "db.cw.events.find({ status: 'DEAD_LETTER' }, { publicationDate: 1 })",
       );
 
-      expect(answer.rows.map(({ open }) => open.service)).toEqual([
-        "GAS",
-        "CW",
-        "GAS",
-      ]);
-      expect(answer.count).toEqual({ n: 9, capped: false });
+      expect(runPart).not.toHaveBeenCalled();
+      expect(queryCwExplore.mock.calls[0][0].source).toBe("events");
+      expect(answer.rows.map(({ open }) => open.service)).toEqual(["CW"]);
+      expect(answer.count).toEqual({ n: 7, capped: false });
     });
 
-    it("reads only the pinned service", async () => {
-      runPart.mockResolvedValue(exactPart("gas.outbox", []));
-
-      await ask("db.events.find({ service: 'GAS' }, { publicationDate: 1 })");
-
-      expect(queryCwExplore).not.toHaveBeenCalled();
-    });
-
-    it("fails naming Caseworking when it doesn't answer for unpinned events, never half", async () => {
-      runPart.mockResolvedValue(exactPart("gas.outbox", [row(5, 1)]));
+    it("fails naming Caseworking when it doesn't answer for its events", async () => {
       queryCwExplore.mockRejectedValue(cwExploreFailure("UNREACHABLE"));
 
       const error = await failure(
-        ask("db.events.find({}, { publicationDate: 1 })"),
+        ask("db.cw.events.find({}, { publicationDate: 1 })"),
       );
 
       expect(error.output.payload).toMatchObject({
@@ -564,25 +597,23 @@ describe("exploreQueryUseCase", () => {
       });
     });
 
-    it("fails naming Caseworking for unpinned events when its sources didn't answer", async () => {
+    it("refuses Caseworking's events, naming it, when its sources didn't answer", async () => {
       cw = null;
-      runPart.mockResolvedValue(exactPart("gas.outbox", []));
 
       expect(
-        (await failure(ask("db.events.find({}, { publicationDate: 1 })")))
+        (await failure(ask("db.cw.events.find({}, { publicationDate: 1 })")))
           .output.payload,
       ).toMatchObject({
         hop: "CW-BE",
         reason: "TIMED_OUT",
       });
+      expect(queryCwExplore).not.toHaveBeenCalled();
     });
 
-    it("sends each service its own boxes' positions, and keeps a finished service finished", async () => {
+    it("sends GAS's boxes their positions, and keeps a finished box finished", async () => {
       const positions = encodePositions({
         "gas.outbox": { t: at(30), i: id(9) },
         "gas.inbox": null,
-        "cw.outbox": null,
-        "cw.inbox": null,
       });
 
       runPart.mockResolvedValue(
@@ -590,7 +621,7 @@ describe("exploreQueryUseCase", () => {
       );
 
       const answer = await ask(
-        "db.events.find({ 'lastError.message': /x/ }, { publicationDate: 1 })",
+        "db.gas.events.find({ 'lastError.message': /x/ }, { publicationDate: 1 })",
         { positions },
       );
 
@@ -598,16 +629,18 @@ describe("exploreQueryUseCase", () => {
         "gas.outbox": expect.any(String),
         "gas.inbox": null,
       });
-      expect(queryCwExplore).not.toHaveBeenCalled();
       expect(answer.window).toMatchObject({ to: at(10), end: false });
     });
   });
 
   it("refuses positions it can't read", async () => {
     const error = await failure(
-      ask(`db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`, {
-        positions: "%%%",
-      }),
+      ask(
+        `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
+        {
+          positions: "%%%",
+        },
+      ),
     );
 
     expect(error.output.payload).toMatchObject({
@@ -629,7 +662,7 @@ describe("exploreQueryUseCase", () => {
       );
 
     const answer = await ask(
-      `db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
+      `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
       { csv: true, untilEnd: true },
     );
 
@@ -656,7 +689,7 @@ describe("exploreQueryUseCase", () => {
       );
 
     const answer = await ask(
-      `db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
+      `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
       {
         csv: true,
         positions: encodePositions(target),
@@ -691,7 +724,7 @@ describe("exploreQueryUseCase", () => {
     });
 
     const answer = await ask(
-      `db.applications.find({ '${BUSINESS}': /9238/ }, { clientRef: 1 })`,
+      `db.gas.applications.find({ '${BUSINESS}': /9238/ }, { clientRef: 1 })`,
     );
 
     expect(answer).toMatchObject({
@@ -705,7 +738,7 @@ describe("exploreQueryUseCase", () => {
   });
 
   describe("a CSV that can't read all it was asked", () => {
-    const QUERY = `db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`;
+    const QUERY = `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`;
     const box = (rows, to, extra = {}) => ({
       read: "windowed",
       groups: null,
@@ -771,7 +804,7 @@ describe("exploreQueryUseCase", () => {
       runPart.mockResolvedValueOnce(box(rows, { t: at(1), i: id(9) }));
 
       const answer = await ask(
-        `db.applications.find({ '${BUSINESS}': /x/ }, { ${columns} })`,
+        `db.gas.applications.find({ '${BUSINESS}': /x/ }, { ${columns} })`,
         { csv: true, untilEnd: true },
       );
 
@@ -783,9 +816,7 @@ describe("exploreQueryUseCase", () => {
     it("keeps the rows it read when Caseworking is full at a later window", async () => {
       runPart
         .mockResolvedValueOnce(box([row(50, 1)], { t: at(40), i: id(2) }))
-        .mockRejectedValueOnce(
-          Object.assign(refuseQuery("FULL"), { service: "CW" }),
-        );
+        .mockRejectedValueOnce(refuseQuery("FULL"));
 
       const answer = await ask(QUERY, { csv: true, untilEnd: true });
 
@@ -822,7 +853,7 @@ describe("exploreQueryUseCase", () => {
       .mockRejectedValueOnce(refuseQuery("TOO_SLOW"));
 
     const answer = await ask(
-      `db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
+      `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
       { csv: true, positions: encodePositions(target) },
     );
 
@@ -846,7 +877,7 @@ describe("exploreQueryUseCase", () => {
     });
 
     const answer = await ask(
-      `db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
+      `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
       { csv: true, untilEnd: true },
     ).finally(() => vi.useRealTimers());
 
@@ -859,12 +890,15 @@ describe("exploreQueryUseCase", () => {
     runPart.mockRejectedValueOnce(refuseQuery("TOO_SLOW"));
 
     const error = await failure(
-      ask(`db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`, {
-        csv: true,
-        positions: encodePositions({
-          "gas.applications": { t: at(5), i: id(9) },
-        }),
-      }),
+      ask(
+        `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
+        {
+          csv: true,
+          positions: encodePositions({
+            "gas.applications": { t: at(5), i: id(9) },
+          }),
+        },
+      ),
     );
 
     expect(error.output.statusCode).toBe(408);
@@ -889,7 +923,7 @@ describe("exploreQueryUseCase", () => {
     });
 
     const answer = await ask(
-      `db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
+      `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
       { csv: true, positions: encodePositions(target) },
     );
 
@@ -901,10 +935,13 @@ describe("exploreQueryUseCase", () => {
   it("refuses a LIMIT over 5,000 and uses the limit asked", async () => {
     runPart.mockResolvedValue(exactPart("gas.agreements", []));
 
-    const text = "db.agreements.find({}, { agreementNumber: 1 }).limit(9000)";
+    const text =
+      "db.gas.agreements.find({}, { agreementNumber: 1 }).limit(9000)";
     const error = await failure(ask(text));
 
-    await ask("db.agreements.find({}, { agreementNumber: 1 })", { limit: 7 });
+    await ask("db.gas.agreements.find({}, { agreementNumber: 1 })", {
+      limit: 7,
+    });
 
     expect(error.output.payload.error).toEqual({
       message: "Explore shows at most 5,000 rows",
@@ -915,7 +952,7 @@ describe("exploreQueryUseCase", () => {
   });
 
   it("refuses a 31st test, reading nothing", async () => {
-    const text = `db.applications.find({ $or: [${Array.from(
+    const text = `db.gas.applications.find({ $or: [${Array.from(
       { length: 31 },
       (_, n) => `{ 'phases.answers.a${n}': { $regex: 'x' } }`,
     ).join(", ")}] })`;
@@ -932,7 +969,7 @@ describe("exploreQueryUseCase", () => {
 
     const started = Date.now();
 
-    await ask("db.agreements.find({}, { agreementNumber: 1 })");
+    await ask("db.gas.agreements.find({}, { agreementNumber: 1 })");
 
     const [, , meter] = runPart.mock.calls[0];
 
@@ -953,7 +990,7 @@ describe("exploreQueryUseCase", () => {
 
     const error = await failure(
       ask(
-        "db.agreements.find({}, { agreementNumber: 1 })",
+        "db.gas.agreements.find({}, { agreementNumber: 1 })",
         {},
         { signal: stopped.signal },
       ),
@@ -962,7 +999,7 @@ describe("exploreQueryUseCase", () => {
     expect(error.output.statusCode).toBe(408);
     runPart.mockResolvedValue(exactPart("gas.agreements", []));
     await expect(
-      ask("db.agreements.find({}, { agreementNumber: 1 })"),
+      ask("db.gas.agreements.find({}, { agreementNumber: 1 })"),
     ).resolves.toMatchObject({
       read: "exact",
     });
@@ -976,12 +1013,15 @@ describe("exploreQueryUseCase", () => {
     });
 
     const error = await failure(
-      ask(`db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`, {
-        csv: true,
-        positions: encodePositions({
-          "gas.applications": { t: at(20), i: id(5) },
-        }),
-      }),
+      ask(
+        `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`,
+        {
+          csv: true,
+          positions: encodePositions({
+            "gas.applications": { t: at(20), i: id(5) },
+          }),
+        },
+      ),
     );
 
     expect(error.output.payload).toMatchObject({
@@ -991,34 +1031,17 @@ describe("exploreQueryUseCase", () => {
     });
     runPart.mockResolvedValue(exactPart("gas.agreements", []));
     await expect(
-      ask("db.agreements.find({}, { agreementNumber: 1 })"),
+      ask("db.gas.agreements.find({}, { agreementNumber: 1 })"),
     ).resolves.toMatchObject({
       read: "exact",
     });
-  });
-
-  it("stops Caseworking's part when GAS's own part fails", async () => {
-    runPart.mockRejectedValue(refuseQuery("TOO_SLOW"));
-    queryCwExplore.mockImplementation(
-      (_, { signal }) =>
-        new Promise((resolve, reject) =>
-          signal.addEventListener("abort", () => reject(new Error("stopped"))),
-        ),
-    );
-
-    const error = await failure(
-      ask("db.events.find({}, { publicationDate: 1 })"),
-    );
-
-    expect(error.output.statusCode).toBe(408);
-    expect(queryCwExplore.mock.calls[0][1].signal.aborted).toBe(true);
   });
 
   it("says a query would take too long when its work is refused up front", async () => {
     runPart.mockRejectedValue(refuseQuery("TOO_COSTLY"));
 
     expect(
-      (await failure(ask("db.agreements.find({}, { agreementNumber: 1 })")))
+      (await failure(ask("db.gas.agreements.find({}, { agreementNumber: 1 })")))
         .output.payload,
     ).toMatchObject({
       statusCode: 408,
@@ -1030,12 +1053,11 @@ describe("exploreQueryUseCase", () => {
   });
 
   it("passes Caseworking's full house on as its own, naming it", async () => {
-    queryCwExplore.mockRejectedValue(
-      Object.assign(refuseQuery("FULL"), { service: "CW" }),
-    );
+    queryCwExplore.mockRejectedValue(refuseQuery("FULL"));
 
     expect(
-      (await failure(ask("db.cases.find({}, { caseRef: 1 })"))).output.payload,
+      (await failure(ask("db.cw.cases.find({}, { caseRef: 1 })"))).output
+        .payload,
     ).toEqual({
       statusCode: 429,
       reason: "QUERY_BUSY",
@@ -1054,8 +1076,8 @@ describe("exploreQueryUseCase", () => {
       { length: 8 },
       (_, n) => `c${n}: '$agreementNumber'`,
     ).join(", ");
-    await ask(`db.agreements.find({}, { ${columns} })`, { csv: true });
-    await ask(`db.agreements.find({}, { ${columns} })`, { limit: 5000 });
+    await ask(`db.gas.agreements.find({}, { ${columns} })`, { csv: true });
+    await ask(`db.gas.agreements.find({}, { ${columns} })`, { limit: 5000 });
 
     expect(runPart.mock.calls.map(([, query]) => query.limit)).toEqual([
       2500, 2500,
@@ -1063,13 +1085,11 @@ describe("exploreQueryUseCase", () => {
   });
 
   it("still suggests a path tested only inside $or, which narrows once moved up", async () => {
-    queryCwExplore.mockRejectedValueOnce(
-      Object.assign(refuseQuery("TOO_SLOW"), { service: "CW" }),
-    );
+    queryCwExplore.mockRejectedValueOnce(refuseQuery("TOO_SLOW"));
 
     const slow = await failure(
       ask(
-        "db.cases.find({ $or: [{ workflowCode: 'w' }, { caseRef: 'r' }] }, { caseRef: 1 })",
+        "db.cw.cases.find({ $or: [{ workflowCode: 'w' }, { caseRef: 'r' }] }, { caseRef: 1 })",
       ),
     );
 
@@ -1079,9 +1099,7 @@ describe("exploreQueryUseCase", () => {
   });
 
   it("names Caseworking where Caseworking refused", async () => {
-    queryCwExplore.mockRejectedValueOnce(
-      Object.assign(refuseQuery("TOO_SLOW"), { service: "CW" }),
-    );
+    queryCwExplore.mockRejectedValueOnce(refuseQuery("TOO_SLOW"));
     queryCwExplore.mockRejectedValueOnce(
       Object.assign(
         refuseQuery("GROUP_NEEDS_EXACT", {
@@ -1095,11 +1113,11 @@ describe("exploreQueryUseCase", () => {
     );
 
     const slow = await failure(
-      ask("db.cases.find({ workflowCode: 'w' }, { caseRef: 1 })"),
+      ask("db.cw.cases.find({ workflowCode: 'w' }, { caseRef: 1 })"),
     );
     const group = await failure(
       ask(
-        "db.cases.aggregate([{ $match: { workflowCode: 'w' } }, { $group: { _id: '$currentStatus', n: { $sum: 1 } } }])",
+        "db.cw.cases.aggregate([{ $match: { workflowCode: 'w' } }, { $group: { _id: '$currentStatus', n: { $sum: 1 } } }])",
       ),
     );
 
@@ -1119,72 +1137,23 @@ describe("exploreQueryUseCase", () => {
     });
   });
 
-  it("reads every part windowed when one is, and goes on windowed", async () => {
-    runPart
-      .mockResolvedValueOnce(exactPart("gas.outbox", [row(5, 1)]))
-      .mockResolvedValueOnce(
-        windowedPart("gas.outbox", [row(5, 1)], { t: at(1), i: id(9) }),
-      );
-    queryCwExplore.mockResolvedValue(
-      windowedPart("cw.outbox", [row(4, 2, "CW")], { t: at(2), i: id(8) }),
-    );
-
-    const answer = await ask(
-      "db.events.find({ refs: 'ref:x' }, { publicationDate: 1 })",
-    );
-
-    expect(answer.read).toBe("windowed");
-    expect(runPart.mock.calls[1][1].window).toBe(true);
-  });
-
-  it("asks only the service named, by its code", async () => {
-    queryCwExplore.mockResolvedValue(exactPart("cw.outbox", []));
-
-    await ask("db.events.find({ service: 'CW' }, { publicationDate: 1 })");
-
-    expect(runPart).not.toHaveBeenCalled();
+  it("words a service value events don't come from", async () => {
     expect(
-      (await failure(ask("db.events.find({ service: 'caseworking' })"))).output
-        .payload.error.message,
+      (await failure(ask("db.gas.events.find({ service: 'caseworking' })")))
+        .output.payload.error.message,
     ).toBe("Events come from GAS or CW: service: 'GAS'");
-  });
-
-  describe("events pinned to a service with any operator", () => {
-    it.each([
-      "{ service: { $in: ['GAS'] } }",
-      "{ service: { $ne: 'CW' } }",
-      "{ service: { $nin: ['CW'] }, box: 'outbox' }",
-    ])("reads GAS's boxes alone for %s, Caseworking down", async (filter) => {
-      cw = null;
-      runPart.mockResolvedValue(exactPart("gas.outbox", [row(5, 1)]));
-
-      const answer = await ask(
-        `db.events.find(${filter}, { publicationDate: 1 })`,
-      );
-
-      expect(answer.rows).toHaveLength(1);
-      expect(queryCwExplore).not.toHaveBeenCalled();
-    });
-
-    it("reads Caseworking's boxes alone for $nin of GAS", async () => {
-      queryCwExplore.mockResolvedValue(exactPart("cw.outbox", []));
-
-      await ask(
-        "db.events.find({ service: { $nin: ['GAS'] } }, { publicationDate: 1 })",
-      );
-
-      expect(runPart).not.toHaveBeenCalled();
-      expect(queryCwExplore).toHaveBeenCalledOnce();
-    });
   });
 
   describe("a CSV of a query that typed its own limit", () => {
     it("exports no more rows than find(…).limit(n) showed", async () => {
       runPart.mockResolvedValue(exactPart("gas.agreements", []));
 
-      await ask("db.agreements.find({}, { agreementNumber: 1 }).limit(10)", {
-        csv: true,
-      });
+      await ask(
+        "db.gas.agreements.find({}, { agreementNumber: 1 }).limit(10)",
+        {
+          csv: true,
+        },
+      );
 
       expect(runPart.mock.calls[0][1].limit).toBe(10);
     });
@@ -1210,7 +1179,7 @@ describe("exploreQueryUseCase", () => {
       });
 
       const answer = await ask(
-        "db.agreements.aggregate([{ $group: { _id: '$code' } }, { $limit: 3 }])",
+        "db.gas.agreements.aggregate([{ $group: { _id: '$code' } }, { $limit: 3 }])",
         { csv: true, untilEnd: true },
       );
 
@@ -1220,7 +1189,7 @@ describe("exploreQueryUseCase", () => {
     it("still exports up to 5,000 rows where no limit was typed", async () => {
       runPart.mockResolvedValue(exactPart("gas.agreements", []));
 
-      await ask("db.agreements.find({}, { agreementNumber: 1 })", {
+      await ask("db.gas.agreements.find({}, { agreementNumber: 1 })", {
         csv: true,
       });
 
@@ -1233,7 +1202,7 @@ describe("exploreQueryUseCase", () => {
       runPart.mockResolvedValue(exactPart("gas.agreements", []));
       const started = Date.now();
 
-      await ask("db.agreements.find({}, { agreementNumber: 1 })");
+      await ask("db.gas.agreements.find({}, { agreementNumber: 1 })");
 
       const [{ timeLeftMs }] = loadExploreVocabulary.mock.calls[0];
       const [, , meter] = runPart.mock.calls[0];
@@ -1243,10 +1212,13 @@ describe("exploreQueryUseCase", () => {
     });
 
     it.each([
-      ["db.agreements.find()", false],
-      ["// a note\ndb.applications.find()", false],
-      ["db.cases.find()", true],
-      ["db.workflows.find()", true],
+      ["db.gas.agreements.find()", false],
+      ["// a note\ndb.gas.applications.find()", false],
+      ["db.cw.cases.find()", true],
+      ["db.cw.workflows.find()", true],
+      ["db.gas.events.find()", false],
+      ["db.cw.events.find()", true],
+      ["db.platform.events.find()", true],
       ["db.events.find()", true],
     ])("asks Caseworking's sources for %s: %s", async (text, withCw) => {
       runPart.mockResolvedValue(exactPart("gas.agreements", []));
@@ -1254,8 +1226,31 @@ describe("exploreQueryUseCase", () => {
 
       await failure(ask(text));
 
-      expect(loadExploreVocabulary.mock.calls[0][0].withCw).toBe(withCw);
+      expect(loadExploreVocabulary.mock.calls[0][0].upstreams).toEqual(
+        withCw ? ["cw"] : [],
+      );
     });
+
+    it.each(["db.platform.events.find({})", "db.events.find({})"])(
+      "refuses %s listing every source, Caseworking's too",
+      async (text) => {
+        loadExploreVocabulary.mockImplementation(async ({ upstreams }) =>
+          buildVocabulary({
+            own: ownSources(),
+            answers: ANSWERS,
+            upstreams: upstreams.includes("cw")
+              ? [{ upstream: CW, sources: CW_SOURCES.sources }]
+              : [],
+          }),
+        );
+
+        const error = await failure(ask(text));
+
+        expect(error.output.payload.error.message).toBe(
+          "db.gas.applications, gas.grants, gas.events, gas.agreements, gas.payments, cw.cases or cw.events",
+        );
+      },
+    );
   });
 
   it.each([
@@ -1266,7 +1261,7 @@ describe("exploreQueryUseCase", () => {
     async (detail, noun) => {
       runPart.mockRejectedValue(refuseQuery("TOO_BIG", detail));
 
-      const error = await failure(ask("db.payments.find({}, { sbi: 1 })"));
+      const error = await failure(ask("db.gas.payments.find({}, { sbi: 1 })"));
 
       expect(error.output.payload.message).toBe(
         `The Grant Application Service has too many ${noun} to read in full`,
@@ -1285,7 +1280,7 @@ describe("exploreQueryUseCase", () => {
 
     const error = await failure(
       ask(
-        "db.agreements.find({}, { agreementNumber: 1 })",
+        "db.gas.agreements.find({}, { agreementNumber: 1 })",
         {},
         { signal: gone.signal },
       ),
@@ -1296,7 +1291,7 @@ describe("exploreQueryUseCase", () => {
   });
 
   describe("windows read in turn", () => {
-    const WINDOWED = `db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`;
+    const WINDOWED = `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`;
     const after = (minute, n) => ({ t: at(minute), i: id(n) });
 
     it("reads each window from where the last ended, as one answer, each audited", async () => {
@@ -1353,7 +1348,7 @@ describe("exploreQueryUseCase", () => {
         .mockResolvedValueOnce(skipping([], after(10, 5), [SKIPPED, SKIPPED]));
 
       const answer = await ask(
-        `db.applications.find({ '${BUSINESS}': /x/ }, { createdAt: 1 })`,
+        `db.gas.applications.find({ '${BUSINESS}': /x/ }, { createdAt: 1 })`,
         { windows: 2 },
       );
 
@@ -1405,7 +1400,7 @@ describe("exploreQueryUseCase", () => {
     });
 
     it("stops before a window that could pass the cells one answer holds", async () => {
-      const wide = `db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1, code: 1, currentStatus: 1, createdAt: 1 })`;
+      const wide = `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1, code: 1, currentStatus: 1, createdAt: 1 })`;
       runPart.mockResolvedValue(
         windowedPart(
           "gas.applications",
@@ -1427,7 +1422,7 @@ describe("exploreQueryUseCase", () => {
     });
 
     it("reads on while the next window still fits", async () => {
-      const wide = `db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1, code: 1, currentStatus: 1, createdAt: 1 })`;
+      const wide = `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1, code: 1, currentStatus: 1, createdAt: 1 })`;
       runPart.mockResolvedValue(
         windowedPart("gas.applications", [row(50, 1)], after(30, 3)),
       );
@@ -1487,7 +1482,7 @@ describe("exploreQueryUseCase", () => {
     it("answers an exact read as its one window", async () => {
       runPart.mockResolvedValue(exactPart("gas.applications", [row(5, 1)]));
 
-      const answer = await ask("db.applications.find()", { windows: 5 });
+      const answer = await ask("db.gas.applications.find()", { windows: 5 });
 
       expect(runPart).toHaveBeenCalledTimes(1);
       expect(answer).toMatchObject({ windowRows: [1], stopped: null });
@@ -1496,7 +1491,7 @@ describe("exploreQueryUseCase", () => {
     it("answers no windowRows unless asked", async () => {
       runPart.mockResolvedValue(exactPart("gas.applications", [row(5, 1)]));
 
-      const answer = await ask("db.applications.find()");
+      const answer = await ask("db.gas.applications.find()");
 
       expect(answer).not.toHaveProperty("windowRows");
       expect(answer).not.toHaveProperty("stopped");
@@ -1514,14 +1509,14 @@ describe("exploreQueryUseCase", () => {
     it("carries it beside an answer, a check and a refusal alike", async () => {
       runPart.mockResolvedValue(exactPart("gas.applications", [row(5, 1)]));
 
-      const answered = await ask("db.applications.find()");
-      const checkedOnly = await ask("db.payments.find()", { check: true });
-      const refusal = await failure(ask("db.applications.find({"));
+      const answered = await ask("db.gas.applications.find()");
+      const checkedOnly = await ask("db.gas.payments.find()", { check: true });
+      const refusal = await failure(ask("db.gas.applications.find({"));
 
-      expect(names(answered.vocabulary)).toContain("cases");
+      expect(names(answered.vocabulary)).toContain("cw.cases");
       expect(checkedOnly).toEqual({
         ok: true,
-        source: "payments",
+        source: "gas.payments",
         vocabulary: answered.vocabulary,
       });
       expect(refusal.output.payload).toMatchObject({
@@ -1533,7 +1528,7 @@ describe("exploreQueryUseCase", () => {
     it("reads Caseworking's sources for it even when the query reads none", async () => {
       runPart.mockResolvedValue(exactPart("gas.applications", []));
 
-      await ask("db.applications.find()");
+      await ask("db.gas.applications.find()");
 
       expect(loadExploreVocabulary).toHaveBeenCalledWith();
     });
@@ -1542,7 +1537,7 @@ describe("exploreQueryUseCase", () => {
       runPart.mockResolvedValue(exactPart("gas.applications", [row(5, 1)]));
       loadExploreValues.mockRejectedValue(new Error("values unread"));
 
-      const answer = await ask("db.applications.find()");
+      const answer = await ask("db.gas.applications.find()");
 
       expect(answer).toMatchObject({ read: "exact", vocabulary: null });
       expect(logger.warn).toHaveBeenCalledWith(
@@ -1604,11 +1599,11 @@ describe("exploreQueryUseCase with documents", () => {
   it("asks for each document's shape, from the projection", async () => {
     runPart.mockResolvedValue(exactPart("gas.applications", []));
 
-    await ask("db.applications.find()", { starts: true });
-    await ask("db.applications.find({}, { _id: 0, clientRef: 1 })", {
+    await ask("db.gas.applications.find()", { starts: true });
+    await ask("db.gas.applications.find({}, { _id: 0, clientRef: 1 })", {
       starts: true,
     });
-    await ask("db.applications.find({}, { clientRef: 1 })");
+    await ask("db.gas.applications.find({}, { clientRef: 1 })");
 
     expect(runPart.mock.calls.map(([, query]) => query.documents)).toEqual([
       { whole: true, id: true, mode: "starts" },
@@ -1623,7 +1618,7 @@ describe("exploreQueryUseCase with documents", () => {
     );
     startingAll();
 
-    const answer = await ask("db.applications.find()", { starts: true });
+    const answer = await ask("db.gas.applications.find()", { starts: true });
 
     expect(fetchPart.mock.calls[0][1].documents).toEqual({
       whole: true,
@@ -1674,7 +1669,7 @@ describe("exploreQueryUseCase with documents", () => {
     });
 
     const answer = await ask(
-      "db.applications.aggregate([{ $group: { _id: '$code' } }])",
+      "db.gas.applications.aggregate([{ $group: { _id: '$code' } }])",
       { starts: true },
     );
 
@@ -1700,7 +1695,7 @@ describe("exploreQueryUseCase with documents", () => {
       );
       startingAll(2);
 
-      const answer = await ask("db.applications.find()", { starts: true });
+      const answer = await ask("db.gas.applications.find()", { starts: true });
 
       expect(answer.rows.map(({ id }) => id)).toEqual([idOf(1), idOf(2)]);
       expect(answer.partial).toBe(true);
@@ -1714,7 +1709,7 @@ describe("exploreQueryUseCase with documents", () => {
       );
       startingAll();
 
-      const next = await ask("db.applications.find()", {
+      const next = await ask("db.gas.applications.find()", {
         starts: true,
         positions: answer.window.positions,
       });
@@ -1732,7 +1727,7 @@ describe("exploreQueryUseCase with documents", () => {
       startingAll(0);
 
       const error = await failure(
-        ask("db.applications.find()", { starts: true }),
+        ask("db.gas.applications.find()", { starts: true }),
       );
 
       expect(error.output.statusCode).toBe(408);
@@ -1747,7 +1742,7 @@ describe("exploreQueryUseCase with documents", () => {
       startingAll(3);
 
       const error = await failure(
-        ask("db.applications.find()", { starts: true }),
+        ask("db.gas.applications.find()", { starts: true }),
       );
 
       expect(error.output.payload.reason).toBe("QUERY_TOO_SLOW");
@@ -1757,7 +1752,7 @@ describe("exploreQueryUseCase with documents", () => {
   it("sends no documents and no fetch without asking", async () => {
     runPart.mockResolvedValue(exactPart("gas.applications", [stored(5, 1)]));
 
-    const answer = await ask("db.applications.find()");
+    const answer = await ask("db.gas.applications.find()");
 
     expect(answer.documents).toBeNull();
     expect(answer.rows[0]).toEqual({
@@ -1768,18 +1763,18 @@ describe("exploreQueryUseCase with documents", () => {
   });
 
   it.each([
-    ["db.applications.find()", { rows: 5000, raise: "limit" }],
+    ["db.gas.applications.find()", { rows: 5000, raise: "limit" }],
     [
-      "db.applications.aggregate([{ $match: { code: 'x' } }])",
+      "db.gas.applications.aggregate([{ $match: { code: 'x' } }])",
       { rows: 5000, raise: "stage" },
     ],
-    ["db.applications.distinct('code')", { rows: 5000, raise: null }],
+    ["db.gas.applications.distinct('code')", { rows: 5000, raise: null }],
     [
-      "db.applications.countDocuments({ code: 'x' })",
+      "db.gas.applications.countDocuments({ code: 'x' })",
       { rows: 5000, raise: null },
     ],
     [
-      `db.applications.find({}, { ${Array.from({ length: 10 }, (_, n) => `p${n}: 1`).join(", ")} })`,
+      `db.gas.applications.find({}, { ${Array.from({ length: 10 }, (_, n) => `p${n}: 1`).join(", ")} })`,
       { rows: 2000, raise: "limit" },
     ],
   ])("says the limits that apply to %s", async (text, limits) => {
@@ -1792,7 +1787,7 @@ describe("exploreQueryUseCase with documents", () => {
   });
 
   describe("a CSV's limits", () => {
-    const QUERY = "db.applications.find({}, { clientRef: 1 })";
+    const QUERY = "db.gas.applications.find({}, { clientRef: 1 })";
     const minuteOf = (n) =>
       new Date(Date.UTC(2026, 9, 13, 10) - n * 1000).toISOString();
     const timed = (n) => ({
@@ -1806,7 +1801,7 @@ describe("exploreQueryUseCase with documents", () => {
         t: minuteOf(n),
         i: id(n + 1),
       });
-    const WINDOWED = `db.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`;
+    const WINDOWED = `db.gas.applications.find({ '${BUSINESS}': /x/ }, { clientRef: 1 })`;
 
     it("says nothing stopped it when it holds every row found", async () => {
       runPart.mockResolvedValue(exactPart("gas.applications", [row(5, 1)]));
@@ -1860,9 +1855,9 @@ describe("exploreQueryUseCase with documents", () => {
     it.each([
       [
         "a grouped",
-        "db.applications.aggregate([{ $group: { _id: '$code' } }])",
+        "db.gas.applications.aggregate([{ $group: { _id: '$code' } }])",
       ],
-      ["a distinct", "db.applications.distinct('code')"],
+      ["a distinct", "db.gas.applications.distinct('code')"],
     ])(
       "says nothing stopped %s download that holds every group",
       async (_, text) => {
@@ -1878,7 +1873,7 @@ describe("exploreQueryUseCase with documents", () => {
     it("says nothing stopped a count's download", async () => {
       runPart.mockResolvedValue(exactPart("gas.applications", [], 9000));
 
-      const answer = await ask("db.applications.countDocuments({})", {
+      const answer = await ask("db.gas.applications.countDocuments({})", {
         csv: true,
       });
 
@@ -1889,7 +1884,7 @@ describe("exploreQueryUseCase with documents", () => {
       runPart.mockResolvedValue(grouped(5001));
 
       const answer = await ask(
-        "db.applications.aggregate([{ $group: { _id: '$code' } }])",
+        "db.gas.applications.aggregate([{ $group: { _id: '$code' } }])",
         { csv: true },
       );
 
@@ -1915,7 +1910,7 @@ describe("exploreQueryUseCase with documents", () => {
       });
 
       const answer = await ask(
-        "db.cases.find({ 'payload.answers.applicant.business.email': /x/ }, { caseRef: 1 })",
+        "db.cw.cases.find({ 'payload.answers.applicant.business.email': /x/ }, { caseRef: 1 })",
         { csv: true, untilEnd: true },
       );
 
@@ -1968,7 +1963,7 @@ describe("exploreQueryUseCase with documents", () => {
 
   describe("mongod's failures", () => {
     const TEXT =
-      "db.applications.find({}, { clientRef: 1, n: { $size: '$phases.answers.parcels' } })";
+      "db.gas.applications.find({}, { clientRef: 1, n: { $size: '$phases.answers.parcels' } })";
     const MESSAGE =
       "The argument to $size must be an array, but was of type: string";
     const spanOf = (text) => {
@@ -1998,7 +1993,7 @@ describe("exploreQueryUseCase with documents", () => {
 
     it("answers Caseworking's the same way, as Caseworking's", async () => {
       const text =
-        "db.cases.find({}, { caseRef: 1, n: { $size: '$payload.answers.parcels' } })";
+        "db.cw.cases.find({}, { caseRef: 1, n: { $size: '$payload.answers.parcels' } })";
 
       queryCwExplore.mockRejectedValue(
         Object.assign(
@@ -2057,7 +2052,7 @@ describe("exploreQueryUseCase with documents", () => {
   });
 
   describe("from Caseworking", () => {
-    const TEXT = "db.cases.find({ workflowCode: 'w' }, { caseRef: 1 })";
+    const TEXT = "db.cw.cases.find({ workflowCode: 'w' }, { caseRef: 1 })";
     const cwRow = (minute, n) => ({
       ...row(minute, n, "CW"),
       id: idOf(n),
@@ -2173,7 +2168,7 @@ describe("exploreQueryUseCase with documents", () => {
       box: null,
       ...more,
     });
-    const TEXT = "db.applications.find({ code: 'grasslands' })";
+    const TEXT = "db.gas.applications.find({ code: 'grasslands' })";
     const fetchingWith = (more = {}) =>
       fetchDocuments.mockImplementation(
         async (_source, _query, { rows: asked }) =>
@@ -2230,7 +2225,7 @@ describe("exploreQueryUseCase with documents", () => {
       fetchingWith();
 
       const answer = await ask(
-        "db.applications.aggregate([{ $unwind: '$phases' }])",
+        "db.gas.applications.aggregate([{ $unwind: '$phases' }])",
         { show: show({ at: [1] }), documents: true },
       );
 
@@ -2255,7 +2250,7 @@ describe("exploreQueryUseCase with documents", () => {
         fetchingWith();
 
         const answer = await ask(
-          "db.applications.aggregate([{ $unwind: '$phases' }])",
+          "db.gas.applications.aggregate([{ $unwind: '$phases' }])",
           { show: show({ at: [null] }) },
         );
 
@@ -2292,7 +2287,7 @@ describe("exploreQueryUseCase with documents", () => {
         read: "full",
       });
 
-      const answer = await ask("db.grants.find({ code: 'x' })", {
+      const answer = await ask("db.gas.grants.find({ code: 'x' })", {
         show: show(),
       });
 
@@ -2309,7 +2304,7 @@ describe("exploreQueryUseCase with documents", () => {
       fetchingWith();
 
       const answer = await ask(
-        "db.applications.aggregate([{ $unwind: '$phases' }, { $limit: 2 }])",
+        "db.gas.applications.aggregate([{ $unwind: '$phases' }, { $limit: 2 }])",
         { show: show({ at: [7] }) },
       );
 
@@ -2329,7 +2324,7 @@ describe("exploreQueryUseCase with documents", () => {
       expect(answer.documents.gone).toBe(true);
     });
 
-    it("reads an event in a Caseworking box from Caseworking alone, by its service and box", async () => {
+    it("reads an event of Caseworking's from Caseworking alone, by its service and box", async () => {
       queryCwExplore
         .mockResolvedValueOnce(
           exactPart("cw.inbox", [shownRow([], 40, "cw.inbox")]),
@@ -2343,7 +2338,7 @@ describe("exploreQueryUseCase with documents", () => {
         }));
 
       const answer = await ask(
-        "db.events.find({ status: 'DEAD_LETTER' }, { publicationDate: 1 })",
+        "db.cw.events.find({ status: 'DEAD_LETTER' }, { publicationDate: 1 })",
         { show: show({ service: "CW", box: "inbox" }) },
       );
       const [read, fetch] = queryCwExplore.mock.calls.map(([query]) => query);
@@ -2376,7 +2371,7 @@ describe("exploreQueryUseCase with documents", () => {
       ],
       [
         "a query that gives no records",
-        "db.applications.distinct('code')",
+        "db.gas.applications.distinct('code')",
         show(),
         "Show it shows one record’s row, and this query gives no records",
       ],
@@ -2394,13 +2389,13 @@ describe("exploreQueryUseCase with documents", () => {
       ],
       [
         "fewer positions than the query's $unwinds",
-        "db.applications.aggregate([{ $unwind: '$phases' }])",
+        "db.gas.applications.aggregate([{ $unwind: '$phases' }])",
         show({ at: [] }),
         "Show it’s row positions don’t fit this query’s $unwind",
       ],
       [
         "a text _id that isn't valid UTF-8",
-        "db.agreements.find({})",
+        "db.gas.agreements.find({})",
         show({
           id: Buffer.from(
             "1100000002" + "5f696400" + "03000000" + "ff6200",
@@ -2411,7 +2406,7 @@ describe("exploreQueryUseCase with documents", () => {
       ],
       [
         "an event without its service and box",
-        "db.events.find({}, { publicationDate: 1 })",
+        "db.gas.events.find({}, { publicationDate: 1 })",
         show(),
         "Show it reads an event by its service and box, and nothing else by them",
       ],
@@ -2470,7 +2465,7 @@ describe("exploreQueryUseCase with documents", () => {
   });
 
   describe("Download JSON, streamed", () => {
-    const TEXT = "db.applications.find({}, { clientRef: 1 })";
+    const TEXT = "db.gas.applications.find({}, { clientRef: 1 })";
     const STREAM = { csv: true, documents: true, stream: true };
 
     it("streams a header, a line a row and an end line, then audits it once", async () => {
@@ -2483,7 +2478,7 @@ describe("exploreQueryUseCase with documents", () => {
       const lines = await linesOf(stream);
 
       expect(lines[0].header).toMatchObject({
-        source: { name: "applications" },
+        source: { name: "gas.applications" },
         mode: "rows",
         limits: { rows: 5000, raise: "limit" },
       });
@@ -2508,7 +2503,7 @@ describe("exploreQueryUseCase with documents", () => {
     it("answers only its check when a check is asked", async () => {
       expect(await ask(TEXT, { ...STREAM, check: true })).toEqual({
         ok: true,
-        source: "applications",
+        source: "gas.applications",
         vocabulary: VOCABULARY,
       });
       expect(runPart).not.toHaveBeenCalled();
@@ -2524,7 +2519,7 @@ describe("exploreQueryUseCase with documents", () => {
         [
           "failure",
           {
-            source: "applications",
+            source: "gas.applications",
             resultCount: null,
             download: "JSON",
             outcome: "TOO_MANY_TO_SORT",
@@ -2533,7 +2528,7 @@ describe("exploreQueryUseCase with documents", () => {
         [
           "failure",
           {
-            source: "applications",
+            source: "gas.applications",
             resultCount: null,
             download: "CSV",
             outcome: "TOO_MANY_TO_SORT",
@@ -2563,7 +2558,7 @@ describe("exploreQueryUseCase with documents", () => {
       const lines = await linesOf(
         (
           await ask(
-            "db.applications.aggregate([{ $group: { _id: '$code' } }])",
+            "db.gas.applications.aggregate([{ $group: { _id: '$code' } }])",
             STREAM,
           )
         ).stream,

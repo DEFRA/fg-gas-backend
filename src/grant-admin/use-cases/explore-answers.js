@@ -3,12 +3,19 @@ import { SIZE_ERROR, sizeMessage } from "../../common/explore/evaluate.js";
 import { TOO_MANY_COMBINATIONS } from "../../common/explore/index-tests.js";
 import { refusalOf } from "../../common/explore/refusal.js";
 import { narrowingPaths, windowedMessage } from "../explore/check.js";
+import { EXPLORE_UPSTREAMS } from "./explore-upstreams.js";
 
 export const BAD_REQUEST = 400;
 const TOO_SLOW = 408;
 const TOO_MANY_REQUESTS = 429;
 
-const SERVICES = { GAS: "The Grant Application Service", CW: "Caseworking" };
+// Each service a refusal may name, by its code: GAS, or an upstream.
+const SERVICES = {
+  GAS: "The Grant Application Service",
+  ...Object.fromEntries(
+    EXPLORE_UPSTREAMS.map(({ service, label }) => [service, label]),
+  ),
+};
 
 // The payload is the whole answer; the error's own message names only why.
 // Each is an answer to what was asked, logged as one, never as a failure.
@@ -136,7 +143,7 @@ const refused = (code, refusal) => {
       });
 };
 
-// A refusal answers with the service that refused it, GAS or Caseworking.
+// A refusal answers with the service that refused it, GAS or an upstream.
 export const NO_QUERY = { mode: null, where: null };
 
 export const answerOfError =

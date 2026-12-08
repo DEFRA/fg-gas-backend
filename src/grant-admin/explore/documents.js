@@ -14,11 +14,12 @@ import {
   STARTS,
 } from "../../common/explore/query-schema.js";
 import { refusalOf, refuseQuery } from "../../common/explore/refusal.js";
+import { addsBox } from "./vocabulary.js";
 
 // Documents are fetched in a second phase, for the rows an answer shows
-// only: after the parts are merged and cut, from GAS's own boxes directly
-// and from Caseworking's in one `documents` call a round, in the rows'
-// order. A page sends each record's start; Show it its one document, up
+// only: after the parts are merged and cut, from GAS's own boxes directly,
+// or from the upstream that owns the source in one `documents` call a
+// round, in the rows' order. A page sends each record's start; Show it its one document, up
 // to the one-document allowance; a download every one.
 
 // A record's stored size, by which whole documents are planned: one not
@@ -71,6 +72,9 @@ export const keyOf = ({ box, id, at }) => `${box}\n${id}\n${at.join(",")}`;
 const ownBoxesOf = (run) =>
   new Map((run.own ? boxesOf(run.own) : []).map((box) => [box.id, box]));
 
+// The service GAS's own sources are read in; any other owns an upstream's.
+const GAS = "GAS";
+
 const askedOf = (row) => ({
   box: row.fetch.box,
   id: row.fetch.id,
@@ -81,8 +85,8 @@ const askedOf = (row) => ({
 const fetchedShapeOf = (documents, bytes) =>
   documents.mode === STARTS ? documents : { ...documents, bytes };
 
-const cwDocuments = (query, rows, run, bytes) =>
-  run.cwPart(
+const upstreamDocuments = (service, run) => (query, rows, bytes) =>
+  run.upstreamPart(service)(
     {
       ...query,
       mode: DOCUMENTS_MODE,
@@ -99,8 +103,8 @@ const cwDocuments = (query, rows, run, bytes) =>
 // What ends a starts fetch early, as its answer says it.
 const ENDED = { TOO_SLOW: "time", TOO_COSTLY: "work" };
 
-// Caseworking refusing a starts fetch out of time or work has answered
-// none of its rows.
+// An upstream refusing a starts fetch out of time or work has answered none
+// of its rows.
 const endedEarly = (error) => {
   if (!Object.hasOwn(ENDED, refusalOf(error))) {
     throw error;
@@ -109,13 +113,13 @@ const endedEarly = (error) => {
   return { documents: [], ended: ENDED[refusalOf(error)] };
 };
 
-const startsFrom = (own, run) => (query, rows, bytes) =>
-  own
+const startsFrom = (service, run) => (query, rows, bytes) =>
+  service === GAS
     ? fetchPart(run.own, { ...query, rows }, run.meter)
-    : cwDocuments(query, rows, run, bytes).catch(endedEarly);
+    : upstreamDocuments(service, run)(query, rows, bytes).catch(endedEarly);
 
-const fetchFrom = (own, run) => async (query, rows, bytes) =>
-  own
+const fetchFrom = (service, run) => async (query, rows, bytes) =>
+  service === GAS
     ? {
         documents: await fetchDocuments(run.own, query, {
           rows,
@@ -123,36 +127,22 @@ const fetchFrom = (own, run) => async (query, rows, bytes) =>
           bytes,
         }),
       }
-    : cwDocuments(query, rows, run, bytes);
+    : upstreamDocuments(service, run)(query, rows, bytes);
 
-const NOTHING = Promise.resolve({ documents: [] });
-
-// One round's rows, each service's fetched at once, every entry by its
-// row's key, and what ended each service's starts early: each service
-// holds at most `bytes`, and the first it was asked for.
+// One round's rows, fetched where the source lives, every entry by its
+// row's key, and what ended its starts early: it holds at most `bytes`, and
+// the first it was asked for.
 const fetchRound = async (query, rows, { run, bytes }) => {
-  const own = ownBoxesOf(run);
-  const asked = rows.map(askedOf);
-  const ownAsked = asked.filter(({ box }) => own.has(box));
-  const cwAsked = asked.filter(({ box }) => !own.has(box));
   const from = query.documents.mode === STARTS ? startsFrom : fetchFrom;
-  const [ownPart, cwPart] = await Promise.all(
-    [
-      [ownAsked, true],
-      [cwAsked, false],
-    ].map(([part, isOwn]) =>
-      part.length ? from(isOwn, run)(query, part, bytes) : NOTHING,
-    ),
+  const { documents, ended } = await from(run.source.service, run)(
+    query,
+    rows.map(askedOf),
+    bytes,
   );
 
   return {
-    found: new Map(
-      [...ownPart.documents, ...cwPart.documents].map((entry) => [
-        keyOf(entry),
-        entry,
-      ]),
-    ),
-    ended: { own: ownPart.ended, cw: cwPart.ended },
+    found: new Map(documents.map((entry) => [keyOf(entry), entry])),
+    ended,
   };
 };
 
@@ -253,21 +243,18 @@ const shown = (row, entry, docNote) => {
 };
 
 // Where an event was read, for a row never fetched: its service and box,
-// as GAS declares its own boxes and Caseworking's box ids name its.
+// as GAS declares its own boxes, or the upstream that owns the source and
+// the box its id names (`cw.inbox`).
 const boxContextOf = (run, box) => {
-  if (!run.own?.added) {
+  if (!addsBox(run.source)) {
     return null;
   }
 
   const declared = ownBoxesOf(run).get(box);
 
-  if (declared) {
-    return { service: declared.service, box: declared.box };
-  }
-
-  const [service, name] = box.split(".");
-
-  return { service: service.toUpperCase(), box: name };
+  return declared
+    ? { service: declared.service, box: declared.box }
+    : { service: run.source.service, box: box.slice(box.indexOf(".") + 1) };
 };
 
 const NOTES = [
@@ -380,22 +367,21 @@ const startBytesOf = (rows) =>
 // continued (an exact or full read) is refused the same way.
 const REFUSED = { time: "TOO_SLOW", work: "TOO_COSTLY" };
 
-const refusedAt = (row, run, ended) => {
-  const own = ownBoxesOf(run).has(row.fetch.box);
-  const refusal = refuseQuery(REFUSED[own ? ended.own : ended.cw]);
+const refusedBy = (run, ended) => {
+  const { service } = run.source;
+  const refusal = refuseQuery(REFUSED[ended]);
 
-  return own ? refusal : Object.assign(refusal, { service: "CW" });
+  return service === GAS ? refusal : Object.assign(refusal, { service });
 };
 
-const checkContinued = (answer, listed, read, { run, ended }) => {
+const checkContinued = (answer, read, { run, ended }) => {
   if (read === 0 || answer.read !== "windowed") {
-    throw refusedAt(listed[read], run, ended);
+    throw refusedBy(run, ended);
   }
 };
 
-// Each record row of a page with its start, fetched in the rows' order from
-// GAS's boxes and Caseworking's at once. Each service reads its rows in
-// order up to its deadline, so the page ends at the first row not read:
+// Each record row of a page with its start, fetched in the rows' order where
+// the source lives. Its service reads the rows in order up to its deadline, so the page ends at the first row not read:
 // `shorter(n)` is the answer for its first n rows, which ends its window
 // there, `partial`, Keep looking going on from that row. Groups, values and
 // a count carry their worked-out documents already, and their starts.
@@ -407,7 +393,7 @@ export const withStarts = async (answer, { query, run, shorter }) => {
   const unread = listed.findIndex((row) => !found.has(keyOf(askedOf(row))));
 
   if (unread !== -1) {
-    checkContinued(answer, listed, unread, { run, ended });
+    checkContinued(answer, unread, { run, ended });
   }
 
   const page = unread === -1 ? answer : { ...shorter(unread), partial: true };

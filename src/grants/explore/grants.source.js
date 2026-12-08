@@ -1,6 +1,7 @@
 import { collection as grantsCollection } from "../repositories/grant.repository.js";
 
 export const grantsSource = {
+  namespace: "gas",
   name: "grants",
   label: "Grant versions, in the Grant Application Service",
   service: "GAS",
