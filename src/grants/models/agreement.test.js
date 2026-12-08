@@ -25,6 +25,62 @@ describe("Agreement", () => {
     expect(agreement.updatedAt).toEqual("2021-02-01T13:00:00.000Z");
   });
 
+  it("creates a draft Agreement when Agreements says it is a draft", () => {
+    const agreement = Agreement.new({
+      agreementRef: "AG123",
+      date: "2024-01-01T00:00:00Z",
+      status: "draft",
+    });
+
+    expect(agreement.latestStatus).toBe(AgreementStatus.Draft);
+    expect(agreement.history[0].agreementStatus).toBe(AgreementStatus.Draft);
+  });
+
+  it("creates an offered Agreement for any other status", () => {
+    const agreement = Agreement.new({
+      agreementRef: "AG123",
+      date: "2024-01-01T00:00:00Z",
+      status: "offered",
+    });
+
+    expect(agreement.latestStatus).toBe(AgreementStatus.Offered);
+  });
+
+  it("offers a draft Agreement", () => {
+    const agreement = Agreement.new({
+      agreementRef: "AG123",
+      date: "2024-01-01T00:00:00Z",
+      status: "draft",
+    });
+
+    agreement.offer("2024-03-01T00:00:00Z");
+
+    expect(agreement.latestStatus).toBe(AgreementStatus.Offered);
+    expect(agreement.history).toHaveLength(2);
+    expect(agreement.history[1].agreementStatus).toBe(AgreementStatus.Offered);
+    expect(agreement.history[1].createdAt).toBe("2024-03-01T00:00:00Z");
+    expect(agreement.updatedAt).toEqual("2021-02-01T13:00:00.000Z");
+  });
+
+  it.each(["offered", "accepted", "withdrawn"])(
+    "offers only a draft, never one that is %s",
+    (status) => {
+      const agreement = Agreement.new({
+        agreementRef: "AG123",
+        date: "2024-01-01T00:00:00Z",
+        status,
+      });
+
+      expect(() => agreement.offer("2024-03-01T00:00:00Z")).toThrow(
+        expect.objectContaining({
+          output: expect.objectContaining({ statusCode: 409 }),
+          message: expect.stringContaining("so it cannot be offered"),
+        }),
+      );
+      expect(agreement.history).toHaveLength(1);
+    },
+  );
+
   it("accepts an offered Agreement", () => {
     const agreement = Agreement.new({
       agreementRef: "AG123",

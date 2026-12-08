@@ -17,7 +17,7 @@
 
 `agreements`, `grants` and `payments` must not directly import each other's internals (models, repositories, use-cases, services, routes, schemas, etc.). The boundary is enforced in both directions, except for explicitly documented reviewed seams below. Direct cross-module imports create hidden coupling that prevents either context from evolving independently.
 
-`grant-admin` is a backend-for-frontend (BFF) for `fg-grants-platform-admin`, not a peer domain module - it shapes screens, `grants` owns the rules. It validates and maps HTTP/UI concerns only: no access to Grants models, repositories, schemas, use cases or general services. Its only way into Grants is six reviewed services - `entitlement.service.js`, `claims.service.js`, `application-read.service.js`, `allow-list.service.js`, `config-version.service.js`, `grant-settings.service.js`. `grants` never imports from `grant-admin`, and `grant-admin` never imports from `agreements`. See [View models vs. services](#view-models-vs-services) for the same split enforced inside `grant-admin` itself.
+`grant-admin` is a backend-for-frontend (BFF) for `fg-grants-platform-admin`, not a peer domain module - it shapes screens, `grants` owns the rules. It validates and maps HTTP/UI concerns only: no access to Grants models, repositories, schemas, use cases or general services. Its only way into Grants is seven reviewed services - `entitlement.service.js`, `claims.service.js`, `application-read.service.js`, `allow-list.service.js`, `config-version.service.js`, `grant-settings.service.js`, `requirements-access.service.js`. `grants` never imports from `grant-admin`, and `grant-admin` enters `agreements` only through `agreement-requirements.service.js`. See [View models vs. services](#view-models-vs-services) for the same split enforced inside `grant-admin` itself.
 
 `payments` knows nothing about the modules that source a Payment: it never imports `agreements` or `grants`, and it takes the identifiers it needs as plain values.
 
@@ -46,10 +46,11 @@ When Agreements needs to collaborate with Grants, use one of these approved seam
 
 ### Grant Admin entry points
 
-Grant Admin enters the Grants application layer through six named services,
-Payments through two named use cases, and Auth through one named service. It
-reads a stored Agreement definition through the definition-stores registry, and
-event administration enters the shared event module directly:
+Grant Admin enters the Grants application layer through seven named services,
+Agreements through one named service, Payments through two named use cases, and
+Auth through one named service. It reads a stored Agreement definition through
+the definition-stores registry, and event administration enters the shared event
+module directly:
 
 | Caller        | Entry point                                                          | Responsibility                                                                                                                                                                                                                                                    |
 | ------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -59,6 +60,8 @@ event administration enters the shared event module directly:
 | `grant-admin` | `grants/services/allow-list.service.js`                              | Audited grant allow-list reads and transactional whole-list replacement                                                                                                                                                                                           |
 | `grant-admin` | `grants/services/grant-settings.service.js`                          | Audited grant settings reads and transactional availability changes                                                                                                                                                                                               |
 | `grant-admin` | `grants/services/config-version.service.js`                          | Config version reads: versions, files, the stored grant, its lifecycle and entitlements, grant version existence, the current grants an operator administers, the audited operator Fetch Definitions, and the question schemas Explore suggests answer paths from |
+| `grant-admin` | `grants/services/requirements-access.service.js`                     | The requirements page's banner, the operator's access to an application's agreement requirements, and the application tabs a grant offers                                                                                                                         |
+| `grant-admin` | `agreements/services/agreement-requirements.service.js`              | An application's agreement requirements: audited reads, and the audited edit, add, remove, restore and split; and the refusal codes they answer                                                                                                                   |
 | `grant-admin` | `common/config-broker/definition-stores.js` (`findStoredDefinition`) | A grant version's stored Agreement definition and its Service Addresses, read-only, for its Agreement tab                                                                                                                                                         |
 | `grant-admin` | `payments/use-cases/list-claim-payments.use-case.js`                 | Which of an application's Claims have raised a Payment                                                                                                                                                                                                            |
 | `grant-admin` | `payments/use-cases/find-stored-payment-definition.use-case.js`      | A grant version's stored Payment definition, read-only, for its admin pages                                                                                                                                                                                       |
@@ -78,6 +81,12 @@ roles: the Claims overview refuses hidden access and reports the access it
 decided, and entitlement creation and update refuse anything short of full
 access. Claim submission is not one of these - the applicant-facing Grants UI
 calls it, for an applicant rather than a Caseworking operator.
+
+Agreement requirements follow the same split. Grants decides the access from
+the grant's `requirements.requiredRoles` (`grants/models/requirements-access.js`).
+Agreements owns the requirements and when they may change. A change takes an
+`authorise` callback that the BFF builds from the Grants entry point, so that
+Agreements audits a refused operator without importing Grants.
 
 What names a client, and which token may be revoked, are Auth's rules, not the
 BFF's: `auth/models/` refuses an invalid name, hash, hint or expiry, a taken

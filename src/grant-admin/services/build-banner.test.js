@@ -39,7 +39,8 @@ const banner = {
 
 const build = (grant) =>
   buildBanner({
-    claimsPage: grant.pages?.claims,
+    page: grant.pages?.claims,
+    pageName: "claims",
     applicationContext: {
       clientRef: application.clientRef,
       code: application.code,
@@ -123,6 +124,16 @@ describe("buildBanner", () => {
     await expect(
       build({ code: "woodland", pages: { payments: {} } }),
     ).rejects.toThrow(/configures no "claims" page/);
+  });
+
+  it("names the page it was asked for when refusing", async () => {
+    await expect(
+      buildBanner({
+        page: undefined,
+        pageName: "requirements",
+        applicationContext: {},
+      }),
+    ).rejects.toThrow('Grant configures no "requirements" page');
   });
 
   it("refuses with a 404 rather than a server error", async () => {

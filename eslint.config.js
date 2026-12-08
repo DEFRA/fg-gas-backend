@@ -234,6 +234,7 @@ export default [
                 "**/grants/services/allow-list.service.js",
                 "**/grants/services/grant-settings.service.js",
                 "**/grants/services/config-version.service.js",
+                "**/grants/services/requirements-access.service.js",
               ],
               message:
                 "Grant Admin may only enter Grants through its reviewed application services. " +
@@ -250,8 +251,12 @@ export default [
             {
               target: "**/grant-admin/**/!(*.test).js",
               from: ["**/agreements/**"],
+              except: [
+                "**/agreements/services/agreement-requirements.service.js",
+              ],
               message:
-                "Grant Admin must not import Agreements. See docs/MODULE_BOUNDARIES.md.",
+                "Grant Admin may only enter Agreements through its reviewed requirements service. " +
+                "See docs/MODULE_BOUNDARIES.md.",
             },
             {
               target: "**/payments/**/!(*.test).js",

@@ -26,3 +26,11 @@ export const loadCurrentAgreementContext = async ({
     etag: toEtag(agreement, agreementDefinition.configVersion),
   };
 };
+
+// The applicant is answered as if an agreement they may not see did not exist.
+export const loadApplicantAgreementContext = async (options) => {
+  const context = await loadCurrentAgreementContext(options);
+  context.agreementDefinition.assertApplicantVisible(context.agreement.state);
+
+  return context;
+};

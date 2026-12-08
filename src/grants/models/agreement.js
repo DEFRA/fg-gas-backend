@@ -1,4 +1,7 @@
+import Boom from "@hapi/boom";
+
 export const AgreementStatus = {
+  Draft: "DRAFT",
   Offered: "OFFERED",
   Accepted: "ACCEPTED",
   Cancelled: "CANCELLED",
@@ -8,6 +11,7 @@ export const AgreementStatus = {
 };
 
 export const AgreementServiceStatus = {
+  Draft: "draft",
   Accepted: "accepted",
   Cancelled: "cancelled",
   Withdrawn: "withdrawn",
@@ -42,8 +46,12 @@ export class Agreement {
     this.acceptedDate = acceptedDate;
   }
 
-  static new({ agreementRef, date }) {
-    const latestStatus = AgreementStatus.Offered;
+  // An agreement arrives as a draft only when Agreements says so.
+  static new({ agreementRef, date, status }) {
+    const latestStatus =
+      status === AgreementServiceStatus.Draft
+        ? AgreementStatus.Draft
+        : AgreementStatus.Offered;
 
     return new Agreement({
       agreementRef,
@@ -69,6 +77,24 @@ export class Agreement {
       new AgreementHistoryEntry({
         agreementStatus: this.latestStatus,
         createdAt: new Date().toISOString(),
+      }),
+    );
+  }
+
+  offer(date) {
+    if (this.latestStatus !== AgreementStatus.Draft) {
+      throw Boom.conflict(
+        `Agreement "${this.agreementRef}" is ${this.latestStatus}, so it cannot be offered`,
+      );
+    }
+
+    this.latestStatus = AgreementStatus.Offered;
+    this.updatedAt = new Date().toISOString();
+
+    this.history.push(
+      new AgreementHistoryEntry({
+        agreementStatus: this.latestStatus,
+        createdAt: date,
       }),
     );
   }

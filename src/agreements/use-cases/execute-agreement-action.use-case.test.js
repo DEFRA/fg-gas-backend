@@ -1,3 +1,4 @@
+import Boom from "@hapi/boom";
 import { MongoServerError } from "mongodb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { logger } from "../../common/logger.js";
@@ -5,6 +6,7 @@ import { saveEvents } from "../../events/index.js";
 import { writeAuditEvent } from "../../events/write-audit-event.js";
 import { withTransaction } from "../../common/with-transaction.js";
 import { Agreement } from "../models/agreement.js";
+import { AgreementLifecycle } from "../models/agreement-lifecycle.js";
 import {
   findAgreementByNumber,
   findVersionByIdempotencyKey,
@@ -14,7 +16,7 @@ import {
 import { buildAgreementPageModel } from "../services/build-agreement-page-model.js";
 import { executeAgreementActionUseCase } from "./execute-agreement-action.use-case.js";
 import { loadCurrentAgreementActionContext } from "./load-current-agreement-action-context.js";
-import { loadCurrentAgreementContext } from "./load-current-agreement-context.js";
+import { loadApplicantAgreementContext } from "./load-current-agreement-context.js";
 import { loadAgreementForAction } from "./load-current-agreement.js";
 
 vi.mock("../../common/logger.js");
@@ -87,9 +89,14 @@ const agreementDefinition = {
   executeAction: vi.fn(),
 };
 
-const transitionAgreement = (values = undefined, target = "accepted") =>
+const transitionAgreement = (
+  values = undefined,
+  actionName = "accept",
+  lifecycle = new AgreementLifecycle(),
+) =>
   agreement.transition({
-    target,
+    lifecycle,
+    actionName,
     transitionedAt: "2026-08-20T10:00:00.000Z",
     values,
   });
@@ -107,7 +114,7 @@ describe("executeAgreementActionUseCase", () => {
       agreementDefinition,
       etag: '"PMF900000001:1:1.0.1"',
     });
-    loadCurrentAgreementContext.mockResolvedValue({
+    loadApplicantAgreementContext.mockResolvedValue({
       agreement,
       etag: '"PMF900000001:1:1.0.1"',
     });
@@ -174,7 +181,14 @@ describe("executeAgreementActionUseCase", () => {
 
   it("does not publish lifecycle for a data-only Agreement update", async () => {
     agreementDefinition.executeAction.mockResolvedValue({
-      agreement: transitionAgreement(undefined, "offered"),
+      agreement: transitionAgreement(
+        undefined,
+        "amend",
+        new AgreementLifecycle({
+          create: { target: "offered" },
+          states: { offered: { on: { amend: { target: "offered" } } } },
+        }),
+      ),
       commitOperations: [],
     });
 
@@ -573,5 +587,43 @@ describe("executeAgreementActionUseCase", () => {
         payload: { message: "Agreement not found" },
       },
     });
+  });
+
+  it("answers a lost race as stale, with the ETag the applicant may use", async () => {
+    replaceCurrentAgreement.mockResolvedValue({ modifiedCount: 0 });
+
+    await expect(executeAgreementActionUseCase(options)).rejects.toMatchObject({
+      output: {
+        statusCode: 412,
+        headers: { etag: '"PMF900000001:1:1.0.1"' },
+      },
+    });
+    expect(loadApplicantAgreementContext).toHaveBeenCalledWith({ agreement });
+  });
+
+  it("answers a lost race as not found when the applicant may no longer see the agreement", async () => {
+    replaceCurrentAgreement.mockResolvedValue({ modifiedCount: 0 });
+    loadApplicantAgreementContext.mockRejectedValue(
+      Boom.notFound("Agreement not found"),
+    );
+
+    await expect(executeAgreementActionUseCase(options)).rejects.toMatchObject({
+      output: {
+        statusCode: 404,
+        payload: { message: "Agreement not found" },
+      },
+    });
+  });
+
+  it("answers a lost race as stale without an ETag when it cannot be rebuilt", async () => {
+    replaceCurrentAgreement.mockResolvedValue({ modifiedCount: 0 });
+    loadApplicantAgreementContext.mockRejectedValue(new Error("no definition"));
+
+    const error = await executeAgreementActionUseCase(options).catch(
+      (thrown) => thrown,
+    );
+
+    expect(error.output.statusCode).toBe(412);
+    expect(error.output.headers).not.toHaveProperty("etag");
   });
 });

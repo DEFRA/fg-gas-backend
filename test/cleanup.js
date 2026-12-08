@@ -22,6 +22,7 @@ beforeEach(async () => {
     db.collection("users").deleteMany({}),
     db.collection("fifo_locks").deleteMany({}),
     db.collection("agreements__definitions").deleteMany({}),
+    db.collection("agreements__requirement_definitions").deleteMany({}),
     db.collection("payments__definitions").deleteMany({}),
     db.collection("entitlements").deleteMany({}),
   ]);

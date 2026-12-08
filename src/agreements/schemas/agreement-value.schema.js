@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { findOverlapping } from "../models/requirement-overlap.js";
 
 export const penceSchema = Joi.number().integer().strict();
 
@@ -158,6 +159,99 @@ const paymentScheduleSchema = Joi.object({
     .required(),
 }).label("PaymentSchedule");
 
+const requirementId = Joi.string().pattern(/^requirement:[1-9]\d*$/);
+const subjectRef = Joi.string().pattern(/^(action|item):[1-9]\d*$/);
+
+const requirementActorSchema = Joi.object({
+  id: Joi.string().required(),
+  name: Joi.string().required(),
+}).label("RequirementActor");
+
+const requirementValuesSchema = Joi.object().unknown(true);
+
+// The changes that set values record them: an addition, an edit, and the part
+// a split carves out.
+const recordsValues = Joi.alternatives().try(
+  Joi.object({ action: Joi.valid("added", "edited") }).unknown(true),
+  Joi.object({
+    action: Joi.valid("split"),
+    splitFromId: Joi.exist(),
+  }).unknown(true),
+);
+
+const requirementChangeSchema = Joi.object({
+  revision: Joi.number().integer().min(1).required(),
+  action: Joi.string()
+    .valid("edited", "added", "removed", "restored", "split")
+    .required(),
+  actor: requirementActorSchema.required(),
+  timestamp: Joi.string().isoDate().required(),
+  values: Joi.object({
+    before: Joi.when("...action", {
+      is: "added",
+      then: Joi.valid(null).required(),
+      otherwise: requirementValuesSchema.required(),
+    }),
+    after: requirementValuesSchema.required(),
+  }),
+  note: Joi.string().optional(),
+  subjectRefs: Joi.when("action", {
+    switch: [
+      { is: "split", then: Joi.array().items(subjectRef).min(1).required() },
+      {
+        is: Joi.valid("removed", "restored"),
+        then: Joi.array().items(subjectRef).min(1).optional(),
+      },
+    ],
+    otherwise: Joi.forbidden(),
+  }),
+  splitRequirementId: Joi.when("action", {
+    is: Joi.valid("split", "removed"),
+    then: requirementId,
+    otherwise: Joi.forbidden(),
+  }),
+  splitFromId: Joi.when("action", {
+    is: Joi.valid("split", "removed"),
+    then: requirementId,
+    otherwise: Joi.forbidden(),
+  }),
+})
+  .when(recordsValues, {
+    then: Joi.object({ values: Joi.required() }),
+    otherwise: Joi.object({ values: Joi.forbidden() }),
+  })
+  .oxor("splitRequirementId", "splitFromId")
+  .label("RequirementChange");
+
+const validateRequirement = (value, helpers) =>
+  value.mandatory && !value.included
+    ? helpers.error("requirement.mandatory")
+    : value;
+
+const agreementRequirementSchema = Joi.object({
+  id: requirementId.required(),
+  revision: Joi.number().integer().min(1).required(),
+  templateCode: Joi.string().required(),
+  templateConfigVersion: Joi.string().required(),
+  subjectRefs: Joi.array().items(subjectRef).unique().required(),
+  origin: Joi.string().valid("seeded", "added").required(),
+  splitFromId: requirementId.optional(),
+  mandatory: Joi.boolean().required(),
+  allowMultiple: Joi.boolean().required(),
+  editable: Joi.boolean().required(),
+  included: Joi.boolean().required(),
+  status: Joi.string().valid("complete", "incomplete").required(),
+  parameterValues: requirementValuesSchema.required(),
+  lastModifiedBy: requirementActorSchema.allow(null).required(),
+  lastModifiedAt: Joi.string().isoDate().allow(null).required(),
+  changeHistory: Joi.array().items(requirementChangeSchema).required(),
+})
+  .custom(validateRequirement)
+  .messages({
+    "requirement.mandatory": "{{#label}} is mandatory, so must be included",
+  })
+  .label("AgreementRequirement");
+
 const toFundedEntries = ({ actions, items }) => [
   ...actions.map((entry, index) => ({ entry, path: `actions[${index}]` })),
   ...items.map((entry, index) => ({ entry, path: `items[${index}]` })),
@@ -275,11 +369,69 @@ const findLineItemReferenceViolation = ({
   );
 };
 
+const subjectIdsOf = ({ actions, items }) =>
+  new Set([...actions, ...items].map(({ id }) => id));
+
+const subjectKind = (ref) => ref.split(":")[0];
+
+const findRequirementSubjectViolation = (requirements, subjectIds) => {
+  const index = requirements.findIndex(
+    ({ subjectRefs }) =>
+      new Set(subjectRefs.map(subjectKind)).size > 1 ||
+      subjectRefs.some((ref) => !subjectIds.has(ref)),
+  );
+
+  if (index === -1) {
+    return undefined;
+  }
+
+  const path = `requirements[${index}]`;
+  return new Set(requirements[index].subjectRefs.map(subjectKind)).size > 1
+    ? { code: "requirement.mixedSubjectTypes", path }
+    : { code: "requirement.subjectReference", path };
+};
+
+const findSplitViolation = (requirements) => {
+  const ids = new Set(requirements.map(({ id }) => id));
+  const index = requirements.findIndex(
+    ({ id, splitFromId }) =>
+      splitFromId !== undefined &&
+      (splitFromId === id || !ids.has(splitFromId)),
+  );
+
+  return index === -1
+    ? undefined
+    : { code: "requirement.splitFrom", path: `requirements[${index}]` };
+};
+
+const findOverlapViolation = (requirements) => {
+  const index = requirements.findIndex(
+    (requirement, position) =>
+      requirement.included &&
+      findOverlapping(requirements.slice(0, position), requirement),
+  );
+
+  return index === -1
+    ? undefined
+    : { code: "requirement.overlap", path: `requirements[${index}]` };
+};
+
+const findRequirementReferenceViolation = (value) => {
+  const requirements = value.requirements ?? [];
+
+  return (
+    findRequirementSubjectViolation(requirements, subjectIdsOf(value)) ??
+    findSplitViolation(requirements) ??
+    findOverlapViolation(requirements)
+  );
+};
+
 const validateAgreementInvariants = (value, helpers) => {
   const violation =
     findDateViolation(value) ??
     findParcelViolation(value) ??
-    findLineItemReferenceViolation(value);
+    findLineItemReferenceViolation(value) ??
+    findRequirementReferenceViolation(value);
 
   return violation ? helpers.error(violation.code, violation) : value;
 };
@@ -297,6 +449,10 @@ export const agreementValueSchema = Joi.object({
   annualAmountPence: penceSchema.optional(),
   totalAmountPence: penceSchema.optional(),
   paymentSchedule: paymentScheduleSchema.optional(),
+  requirements: Joi.array()
+    .items(agreementRequirementSchema)
+    .unique("id")
+    .optional(),
 })
   .custom(validateAgreementInvariants)
   .messages({
@@ -310,5 +466,13 @@ export const agreementValueSchema = Joi.object({
       '{{#path}}.quantity must not exceed Parcel "{{#parcel}}" area',
     "lineItem.reference":
       '{{#path}} line item {{#field}} references unknown entry "{{#reference}}"',
+    "requirement.subjectReference":
+      "{{#path}}.subjectRefs references an unknown action or item",
+    "requirement.mixedSubjectTypes":
+      "{{#path}}.subjectRefs must not mix actions and items",
+    "requirement.splitFrom":
+      "{{#path}}.splitFromId must reference another requirement",
+    "requirement.overlap":
+      "{{#path}} covers a subject another included requirement from its template already covers",
   })
   .label("AgreementValue");

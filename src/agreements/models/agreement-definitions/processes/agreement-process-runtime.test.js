@@ -2,6 +2,9 @@ import Boom from "@hapi/boom";
 import Joi from "joi";
 import { describe, expect, it, vi } from "vitest";
 import { Agreement } from "../../agreement.js";
+import { IncompleteAgreementRequirementsError } from "../../incomplete-agreement-requirements.error.js";
+import { InvalidAgreementTransitionError } from "../../invalid-agreement-transition.error.js";
+import { Requirement } from "../../requirement.js";
 import { AgreementDefinition } from "../agreement-definition.js";
 
 const createDefinition = () => ({
@@ -91,6 +94,7 @@ const runCreate = (definition) =>
       quantity: 5,
     },
     execution,
+    requirementsDefinition: null,
   });
 
 const toAgreement = (values = {}) =>
@@ -795,6 +799,85 @@ describe("AgreementDefinition Process compilation", () => {
 
     expect(() => new AgreementDefinition(definition, dependencies)).toThrow(
       expected,
+    );
+  });
+
+  describe("a transition the agreement refuses", () => {
+    const draftFirstDefinition = () => {
+      const definitionData = createDefinition();
+      definitionData.processDefinitions["calculate-payment"] = {
+        type: "endpoint",
+        endpoint: {
+          method: "POST",
+          path: "/payment-schedule",
+          service: "CALCULATOR",
+        },
+        request: { body: { amount: "$.agreement.totalAmountPence" } },
+        output: { paymentSchedule: "$.response.paymentSchedule" },
+      };
+      definitionData.processDefinitions["record-payment"] = {
+        type: "handler",
+        input: { amount: "$.agreement.totalAmountPence" },
+      };
+      definitionData.create.target = "draft";
+      definitionData.states.draft = {
+        page: "offered",
+        applicantVisible: false,
+        requirementsEditable: true,
+        on: {
+          offer: {
+            target: "offered",
+            processes: ["calculate-payment", "record-payment"],
+          },
+        },
+      };
+
+      return definitionData;
+    };
+    const incompleteRequirement = new Requirement({
+      id: "requirement:1",
+      included: true,
+      status: "incomplete",
+      subjectRefs: [],
+      changeHistory: [],
+    });
+
+    it.each([
+      [
+        "with an incomplete requirement",
+        "offer",
+        IncompleteAgreementRequirementsError,
+      ],
+      [
+        "along an action its state does not have",
+        "accept",
+        InvalidAgreementTransitionError,
+      ],
+    ])(
+      "calls no endpoint or handler %s",
+      async (_name, actionName, refusal) => {
+        const callEndpoint = vi.fn();
+        const execute = vi.fn();
+        const definition = new AgreementDefinition(draftFirstDefinition(), {
+          callEndpoint,
+          ...handlerDependencies("record-payment", { execute }),
+        });
+        const draft = toAgreement({
+          state: "draft",
+          requirements: [incompleteRequirement],
+        });
+
+        await expect(
+          definition.executeAction({
+            agreement: draft,
+            actionName,
+            values: {},
+            execution,
+          }),
+        ).rejects.toThrow(refusal);
+        expect(callEndpoint).not.toHaveBeenCalled();
+        expect(execute).not.toHaveBeenCalled();
+      },
     );
   });
 });

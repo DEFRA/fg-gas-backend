@@ -1,0 +1,157 @@
+[
+  {
+    "templateCode": "GEN_RECORD_KEEPING",
+    "parameterValues": {},
+    "text": "You must keep invoices and delivery records for the duration of the agreement.",
+    "components": [
+      {
+        "component": "paragraph",
+        "text": "You must keep invoices and delivery records for the duration of the agreement."
+      }
+    ]
+  },
+  {
+    "templateCode": "GEN_ANNUAL_REPORT",
+    "parameterValues": {
+      "reportDueDate": {
+        "day": 31,
+        "month": 3
+      },
+      "reportRecipient": "Example value"
+    },
+    "text": "You must send a progress report by 31 March each year to Example value.",
+    "components": [
+      {
+        "component": "paragraph",
+        "text": "You must send a progress report by 31 March each year to Example value."
+      }
+    ]
+  },
+  {
+    "templateCode": "GEN_FUNDING_ACKNOWLEDGEMENT",
+    "parameterValues": {},
+    "text": "You must acknowledge the funding on every sign paid for under this agreement.",
+    "components": [
+      {
+        "component": "paragraph",
+        "text": "You must acknowledge the funding on every sign paid for under this agreement."
+      }
+    ]
+  },
+  {
+    "templateCode": "ACT_DELIVERY_STANDARD",
+    "parameterValues": {
+      "evidenceTypes": ["PHOTOS", "INVOICES"]
+    },
+    "text": "You must keep dated photographs and invoices as evidence of each delivery.\n\n- the date of each delivery\n- the quantity delivered\n\nFind grant guidance (https://www.gov.uk)",
+    "components": [
+      {
+        "component": "paragraph",
+        "text": "You must keep dated photographs and invoices as evidence of each delivery."
+      },
+      {
+        "component": "unordered-list",
+        "items": [
+          {
+            "component": "text",
+            "text": "the date of each delivery"
+          },
+          {
+            "component": "text",
+            "text": "the quantity delivered"
+          }
+        ]
+      },
+      {
+        "component": "url",
+        "text": "Find grant guidance",
+        "href": "https://www.gov.uk"
+      }
+    ]
+  },
+  {
+    "templateCode": "ACT_LARGE_ACTIVITY_PLAN",
+    "parameterValues": {},
+    "text": "You must agree a delivery plan for this activity before you start it.",
+    "components": [
+      {
+        "component": "paragraph",
+        "text": "You must agree a delivery plan for this activity before you start it."
+      }
+    ]
+  },
+  {
+    "templateCode": "ACT_SITE_VISITS",
+    "parameterValues": {
+      "visitsPerYear": 2
+    },
+    "text": "You must allow up to 2 visits a year at the site of this activity.",
+    "components": [
+      {
+        "component": "paragraph",
+        "text": "You must allow up to 2 visits a year at the site of this activity."
+      }
+    ]
+  },
+  {
+    "templateCode": "ACT_SUPERVISION",
+    "parameterValues": {
+      "supervisedPercent": 50,
+      "supervisorQualification": "Example value"
+    },
+    "text": "A qualified supervisor must attend at least 50% of sessions (qualification: Example value).",
+    "components": [
+      {
+        "component": "paragraph",
+        "text": "A qualified supervisor must attend at least 50% of sessions (qualification: Example value)."
+      }
+    ]
+  },
+  {
+    "templateCode": "ITEM_COMPLETION",
+    "parameterValues": {
+      "completionDate": "2027-03-01"
+    },
+    "text": "You must complete this item by 1 March 2027.",
+    "components": [
+      {
+        "component": "paragraph",
+        "text": "You must complete this item by 1 March 2027."
+      }
+    ]
+  },
+  {
+    "templateCode": "OUT_ACTIVITY_OUTCOME",
+    "parameterValues": {
+      "outcome": "TAILORED",
+      "targetPercent": 10,
+      "targetMeasure": "Example value"
+    },
+    "text": "By the end of year 1, at least 10% of Example value has been achieved.",
+    "components": [
+      {
+        "component": "paragraph",
+        "text": "By the end of year 1, at least 10% of Example value has been achieved."
+      }
+    ]
+  },
+  {
+    "templateCode": "SPECIAL_CONDITION",
+    "parameterValues": {
+      "conditionHeading": "Example value",
+      "conditionText": "Example value"
+    },
+    "text": "Example value\n\nExample value",
+    "components": [
+      {
+        "component": "heading",
+        "level": 5,
+        "text": "Example value"
+      },
+      {
+        "component": "paragraph",
+        "text": "Example value"
+      }
+    ]
+  }
+]

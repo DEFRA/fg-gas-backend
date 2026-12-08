@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { db } from "../../common/mongo-client.js";
 import { AgreementVersion } from "../models/agreement-version.js";
@@ -122,6 +123,22 @@ describe("single Agreement repository", () => {
     expect(result).toEqual(agreement);
   });
 
+  it.each([
+    ["by number", () => findAgreementByNumber("PMF900000009")],
+    [
+      "by code and client reference",
+      () =>
+        findAgreementBySourceIdentity({
+          code: agreement.code,
+          clientRef: "unknown",
+        }),
+    ],
+  ])("answers null for an agreement it cannot find %s", async (_name, find) => {
+    db.collection.mockReturnValue({ findOne: vi.fn().mockResolvedValue(null) });
+
+    await expect(find()).resolves.toBeNull();
+  });
+
   it("stores Agreement Number as the current document id", async () => {
     const insertOne = vi.fn();
     db.collection.mockReturnValue({ insertOne });
@@ -208,5 +225,58 @@ describe("single Agreement repository", () => {
     expect(document.snapshot).not.toHaveProperty("acceptedAt");
     expect(document.snapshot).not.toHaveProperty("paymentCalculation");
     expect(document.snapshot).not.toHaveProperty("supplementaryData");
+  });
+
+  describe("a stored agreement with requirements", () => {
+    const stored = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../test/fixtures/requirements/stored-agreement.json",
+          import.meta.url,
+        ),
+      ),
+    );
+
+    const load = async (document) => {
+      db.collection.mockReturnValue({
+        findOne: vi.fn().mockResolvedValue(structuredClone(document)),
+      });
+      return findAgreementByNumber(stored.agreementNumber);
+    };
+
+    const save = async (record) => {
+      const replaceOne = vi.fn().mockResolvedValue({ modifiedCount: 1 });
+      db.collection.mockReturnValue({ replaceOne });
+      await replaceCurrentAgreement(record, record.version);
+      return replaceOne.mock.calls[0][1];
+    };
+
+    it("is stored exactly as it was read, and reads back the same", async () => {
+      const saved = await save(await load(stored));
+      const savedAgain = await save(await load(saved));
+
+      expect(JSON.stringify(saved)).toBe(JSON.stringify(stored));
+      expect(JSON.stringify(savedAgain)).toBe(JSON.stringify(stored));
+    });
+
+    it("keeps its version snapshot as it was read", async () => {
+      const { _id, ...snapshot } = stored;
+      const findOne = vi.fn().mockResolvedValue({
+        agreementNumber: stored.agreementNumber,
+        version: stored.version,
+        snapshot: structuredClone(snapshot),
+        versionedAt: stored.updatedAt,
+      });
+      const insertOne = vi.fn();
+      db.collection.mockReturnValue({ findOne, insertOne });
+
+      await insertAgreementVersion(
+        await findVersionByIdempotencyKey(stored.agreementNumber, "key"),
+      );
+
+      expect(JSON.stringify(insertOne.mock.calls[0][0].snapshot)).toBe(
+        JSON.stringify(snapshot),
+      );
+    });
   });
 });

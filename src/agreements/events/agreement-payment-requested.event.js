@@ -35,7 +35,7 @@ export class AgreementPaymentRequestedEvent extends CloudEvent {
       props,
       "AgreementPaymentRequested",
     );
-    const snapshot = structuredClone(agreement);
+    const snapshot = props.agreement.toDocument();
     const source = {
       agreementNumber: agreement.agreementNumber,
       agreementVersion: agreement.version,

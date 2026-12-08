@@ -1,0 +1,452 @@
+{
+  "agreementNumber": "EGR885201858",
+  "version": 53,
+  "snapshot": {
+    "agreementNumber": "EGR885201858",
+    "version": 53,
+    "code": "example-grant-with-requirements",
+    "clientRef": "egr-qa8b-main",
+    "configVersion": "1.0.2",
+    "correlationId": "f0223757-4a32-4015-b632-0b7b166524a2",
+    "identifiers": {
+      "sbi": "920763919",
+      "frn": "1101234567",
+      "crn": "1100000001"
+    },
+    "schemeCode": "CSHT",
+    "name": "Synthetic East Brook Farm Ltd CSHT",
+    "applicant": {
+      "business": {
+        "name": "Synthetic East Brook Farm Ltd",
+        "address": {
+          "line1": "1 Example Lane",
+          "line2": "Fieldbury",
+          "city": "Testshire",
+          "postalCode": "TE1 1ST"
+        }
+      },
+      "customer": {
+        "name": {
+          "first": "Robin",
+          "last": "Testwell"
+        }
+      }
+    },
+    "application": {
+      "applicant": {
+        "business": {
+          "name": "Synthetic East Brook Farm Ltd",
+          "address": {
+            "line1": "1 Example Lane",
+            "line2": "Fieldbury",
+            "city": "Testshire",
+            "postalCode": "TE1 1ST"
+          }
+        },
+        "customer": {
+          "name": {
+            "first": "Robin",
+            "last": "Testwell"
+          }
+        }
+      },
+      "parcels": [
+        {
+          "sheetId": "SD7712",
+          "parcelId": "3726",
+          "area": 0.8421
+        },
+        {
+          "sheetId": "SD7712",
+          "parcelId": "5294",
+          "area": 1.265
+        },
+        {
+          "sheetId": "SD7713",
+          "parcelId": "7444",
+          "area": 0.531
+        }
+      ],
+      "actions": [
+        {
+          "code": "CGS22",
+          "sheetId": "SD7712",
+          "parcelId": "3726",
+          "quantity": 0.8421
+        },
+        {
+          "code": "CGS24",
+          "sheetId": "SD7712",
+          "parcelId": "3726",
+          "quantity": 0.8421
+        },
+        {
+          "code": "CSP17",
+          "sheetId": "SD7712",
+          "parcelId": "3726",
+          "quantity": 0.8421
+        },
+        {
+          "code": "CSP6",
+          "sheetId": "SD7712",
+          "parcelId": "3726",
+          "quantity": 0.8421
+        },
+        {
+          "code": "CGS22",
+          "sheetId": "SD7712",
+          "parcelId": "5294",
+          "quantity": 1.1
+        },
+        {
+          "code": "CSP17",
+          "sheetId": "SD7712",
+          "parcelId": "5294",
+          "quantity": 1.1
+        },
+        {
+          "code": "CSP6",
+          "sheetId": "SD7712",
+          "parcelId": "5294",
+          "quantity": 1.1
+        },
+        {
+          "code": "CGS26",
+          "sheetId": "SD7713",
+          "parcelId": "7444",
+          "quantity": 0.531
+        },
+        {
+          "code": "CSP17",
+          "sheetId": "SD7713",
+          "parcelId": "7444",
+          "quantity": 0.531
+        },
+        {
+          "code": "CSP6",
+          "sheetId": "SD7713",
+          "parcelId": "7444",
+          "quantity": 0.531
+        }
+      ],
+      "capitalItems": [
+        {
+          "code": "BN12",
+          "sheetId": "SD7713",
+          "parcelId": "7444",
+          "quantity": 12
+        },
+        {
+          "code": "FG12",
+          "sheetId": "SD7713",
+          "parcelId": "7444",
+          "quantity": 1
+        }
+      ]
+    },
+    "startDate": "2027-01-01",
+    "endDate": "2031-12-31",
+    "parcels": [
+      {
+        "id": "SD7712-3726",
+        "sheetId": "SD7712",
+        "parcelId": "3726",
+        "area": {
+          "quantity": 0.8421,
+          "unit": "ha"
+        }
+      },
+      {
+        "id": "SD7712-5294",
+        "sheetId": "SD7712",
+        "parcelId": "5294",
+        "area": {
+          "quantity": 1.265,
+          "unit": "ha"
+        }
+      },
+      {
+        "id": "SD7713-7444",
+        "sheetId": "SD7713",
+        "parcelId": "7444",
+        "area": {
+          "quantity": 0.531,
+          "unit": "ha"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "code": "CGS22",
+        "description": "Manage priority habitat species-rich grassland",
+        "parcel": "SD7712-3726",
+        "quantity": 0.8421,
+        "unit": "ha",
+        "ratePence": 64600,
+        "durationYears": 5,
+        "startDate": "2027-01-01",
+        "endDate": "2031-12-31",
+        "annualAmountPence": 54400,
+        "totalAmountPence": 272000,
+        "id": "action:1"
+      },
+      {
+        "code": "CGS24",
+        "description": "Supplement: Haymaking (late cut)",
+        "parcel": "SD7712-3726",
+        "quantity": 0.8421,
+        "unit": "ha",
+        "ratePence": 18700,
+        "durationYears": 5,
+        "startDate": "2027-01-01",
+        "endDate": "2031-12-31",
+        "annualAmountPence": 15747,
+        "totalAmountPence": 78735,
+        "id": "action:2"
+      },
+      {
+        "code": "CSP17",
+        "description": "Supplement: Keep native breeds on grazed habitats (more than 80%)",
+        "parcel": "SD7712-3726",
+        "quantity": 0.8421,
+        "unit": "ha",
+        "ratePence": 14600,
+        "durationYears": 5,
+        "startDate": "2027-01-01",
+        "endDate": "2031-12-31",
+        "annualAmountPence": 12295,
+        "totalAmountPence": 61475,
+        "id": "action:3"
+      },
+      {
+        "code": "CSP6",
+        "description": "Supplement: Cattle grazing (non-moorland)",
+        "parcel": "SD7712-3726",
+        "quantity": 0.8421,
+        "unit": "ha",
+        "ratePence": 5900,
+        "durationYears": 5,
+        "startDate": "2027-01-01",
+        "endDate": "2031-12-31",
+        "annualAmountPence": 4968,
+        "totalAmountPence": 24840,
+        "id": "action:4"
+      },
+      {
+        "code": "CGS22",
+        "description": "Manage priority habitat species-rich grassland",
+        "parcel": "SD7712-5294",
+        "quantity": 1.1,
+        "unit": "ha",
+        "ratePence": 64600,
+        "durationYears": 5,
+        "startDate": "2027-01-01",
+        "endDate": "2031-12-31",
+        "annualAmountPence": 71060,
+        "totalAmountPence": 355300,
+        "id": "action:5"
+      },
+      {
+        "code": "CSP17",
+        "description": "Supplement: Keep native breeds on grazed habitats (more than 80%)",
+        "parcel": "SD7712-5294",
+        "quantity": 1.1,
+        "unit": "ha",
+        "ratePence": 14600,
+        "durationYears": 5,
+        "startDate": "2027-01-01",
+        "endDate": "2031-12-31",
+        "annualAmountPence": 16060,
+        "totalAmountPence": 80300,
+        "id": "action:6"
+      },
+      {
+        "code": "CSP6",
+        "description": "Supplement: Cattle grazing (non-moorland)",
+        "parcel": "SD7712-5294",
+        "quantity": 1.1,
+        "unit": "ha",
+        "ratePence": 5900,
+        "durationYears": 5,
+        "startDate": "2027-01-01",
+        "endDate": "2031-12-31",
+        "annualAmountPence": 6490,
+        "totalAmountPence": 32450,
+        "id": "action:7"
+      },
+      {
+        "code": "CGS26",
+        "description": "Manage grassland with very low inputs",
+        "parcel": "SD7713-7444",
+        "quantity": 0.531,
+        "unit": "ha",
+        "ratePence": 15100,
+        "durationYears": 5,
+        "startDate": "2027-01-01",
+        "endDate": "2031-12-31",
+        "annualAmountPence": 8018,
+        "totalAmountPence": 40090,
+        "id": "action:8"
+      },
+      {
+        "code": "CSP17",
+        "description": "Supplement: Keep native breeds on grazed habitats (more than 80%)",
+        "parcel": "SD7713-7444",
+        "quantity": 0.531,
+        "unit": "ha",
+        "ratePence": 14600,
+        "durationYears": 5,
+        "startDate": "2027-01-01",
+        "endDate": "2031-12-31",
+        "annualAmountPence": 7753,
+        "totalAmountPence": 38765,
+        "id": "action:9"
+      },
+      {
+        "code": "CSP6",
+        "description": "Supplement: Cattle grazing (non-moorland)",
+        "parcel": "SD7713-7444",
+        "quantity": 0.531,
+        "unit": "ha",
+        "ratePence": 5900,
+        "durationYears": 5,
+        "startDate": "2027-01-01",
+        "endDate": "2031-12-31",
+        "annualAmountPence": 3133,
+        "totalAmountPence": 15665,
+        "id": "action:10"
+      }
+    ],
+    "items": [
+      {
+        "code": "BN12",
+        "description": "Stone Wall Restoration",
+        "parcel": "SD7713-7444",
+        "quantity": 12,
+        "unit": "metres",
+        "ratePence": 3191,
+        "totalAmountPence": 38292,
+        "endDate": "2029-12-31",
+        "id": "item:1"
+      },
+      {
+        "code": "FG12",
+        "description": "Wooden Field Gate",
+        "parcel": "SD7713-7444",
+        "quantity": 1,
+        "unit": "units",
+        "ratePence": 48990,
+        "totalAmountPence": 48990,
+        "endDate": "2029-12-31",
+        "id": "item:2"
+      }
+    ],
+    "requirements": [
+      {
+        "id": "requirement:1",
+        "revision": 1,
+        "templateCode": "CGS22-P5056",
+        "templateConfigVersion": "1.0.2",
+        "subjectRefs": ["action:1"],
+        "origin": "seeded",
+        "mandatory": true,
+        "allowMultiple": false,
+        "editable": false,
+        "included": true,
+        "status": "complete",
+        "parameterValues": {},
+        "lastModifiedBy": null,
+        "lastModifiedAt": null,
+        "changeHistory": []
+      },
+      {
+        "id": "requirement:2",
+        "revision": 1,
+        "templateCode": "CGS22-P5056",
+        "templateConfigVersion": "1.0.2",
+        "subjectRefs": ["action:5"],
+        "origin": "seeded",
+        "mandatory": true,
+        "allowMultiple": false,
+        "editable": false,
+        "included": true,
+        "status": "complete",
+        "parameterValues": {},
+        "lastModifiedBy": null,
+        "lastModifiedAt": null,
+        "changeHistory": []
+      },
+      {
+        "id": "requirement:3",
+        "revision": 2,
+        "templateCode": "CGS22-P6127",
+        "templateConfigVersion": "1.0.2",
+        "subjectRefs": ["action:1"],
+        "origin": "seeded",
+        "mandatory": true,
+        "allowMultiple": false,
+        "editable": true,
+        "included": true,
+        "status": "complete",
+        "parameterValues": {
+          "habitatFeature": "OTHER",
+          "otherHabitatFeature": "purple moor grass and rush pasture",
+          "indicatorYear": 5,
+          "frequentSpecies": 2,
+          "occasionalSpecies": 2,
+          "enhancementPlan": "the meadow enhancement plan",
+          "weedCover": 5
+        },
+        "lastModifiedBy": {
+          "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+          "name": "Test Grant Applications Admin"
+        },
+        "lastModifiedAt": "2026-12-08T16:26:59.033Z",
+        "changeHistory": [
+          {
+            "revision": 2,
+            "action": "edited",
+            "actor": {
+              "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+              "name": "Test Grant Applications Admin"
+            },
+            "timestamp": "2026-12-08T16:26:59.033Z",
+            "values": {
+              "before": {
+                "indicatorYear": 5,
+                "frequentSpecies": 2,
+                "occasionalSpecies": 2,
+                "enhancementPlan": "the meadow enhancement plan",
+                "weedCover": 5
+              },
+              "after": {
+                "habitatFeature": "OTHER",
+                "otherHabitatFeature": "purple moor grass and rush pasture",
+                "indicatorYear": 5,
+                "frequentSpecies": 2,
+                "occasionalSpecies": 2,
+                "enhancementPlan": "the meadow enhancement plan",
+                "weedCover": 5
+              }
+            },
+            "note": "Synthetic QA reason one"
+          }
+        ]
+      }
+    ],
+    "identitySequence": {
+      "action": 10,
+      "item": 2,
+      "instalment": 0
+    },
+    "state": "accepted",
+    "createdAt": "2026-12-08T16:24:29.422Z",
+    "updatedAt": "2026-12-08T16:37:50.389Z",
+    "acceptedAt": "2026-12-08T16:37:50.389Z"
+  },
+  "versionedAt": "2026-12-08T16:37:50.389Z",
+  "actionExecution": {
+    "name": "accept",
+    "idempotencyKey": "de176461-83b9-43ae-9d95-1b619e46ed0e"
+  }
+}

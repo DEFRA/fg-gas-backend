@@ -39,6 +39,7 @@ const createAgreement = (definition, input = {}) =>
       ...input,
     },
     execution,
+    requirementsDefinition: null,
   });
 
 describe("AgreementDefinition Application mapping", () => {

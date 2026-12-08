@@ -190,9 +190,19 @@ export class Application {
     this.updatedAt = this.#getTimestamp();
   }
 
+  // A draft is active too, so cancelling or withdrawing the application
+  // reaches it.
   getActiveAgreement() {
+    return Object.values(this.agreements).find((agg) =>
+      [AgreementStatus.Draft, AgreementStatus.Offered].includes(
+        agg.latestStatus,
+      ),
+    );
+  }
+
+  getDraftAgreement() {
     return Object.values(this.agreements).find(
-      (agg) => agg.latestStatus === AgreementStatus.Offered,
+      (agg) => agg.latestStatus === AgreementStatus.Draft,
     );
   }
 
@@ -216,6 +226,19 @@ export class Application {
     }
 
     agreement.accept(agreementDates);
+    this.updatedAt = this.#getTimestamp();
+  }
+
+  offerAgreement(agreementRef, date) {
+    const agreement = this.agreements[agreementRef];
+
+    if (!agreement) {
+      throw Boom.badData(
+        `Agreement "${agreementRef}" does not exist on application "${this.clientRef}"`,
+      );
+    }
+
+    agreement.offer(date);
     this.updatedAt = this.#getTimestamp();
   }
 

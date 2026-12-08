@@ -1,6 +1,6 @@
 import Boom from "@hapi/boom";
 import { InvalidAgreementTransitionError } from "../models/invalid-agreement-transition.error.js";
-import { loadCurrentAgreementContext } from "./load-current-agreement-context.js";
+import { loadApplicantAgreementContext } from "./load-current-agreement-context.js";
 
 const resolveAgreementAction = (agreementDefinition, options) => {
   try {
@@ -33,7 +33,7 @@ export const loadCurrentAgreementActionContext = async ({
   session,
   ifMatch,
 }) => {
-  const context = await loadCurrentAgreementContext({
+  const context = await loadApplicantAgreementContext({
     agreement,
     agreementNumber,
     session,

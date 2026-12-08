@@ -7,7 +7,7 @@ export const compileAgreementActionExecution = (
   const lifecycle = new AgreementLifecycle(definition);
 
   return async ({ agreement, actionName, values, execution }) => {
-    const action = lifecycle.resolveAction(agreement.state, actionName);
+    const action = agreement.assertCanTransition(lifecycle, actionName);
     const processResult = await runProcesses({
       location: {
         type: "transition",
@@ -23,7 +23,8 @@ export const compileAgreementActionExecution = (
 
     return {
       agreement: agreement.transition({
-        target: action.transition.target,
+        lifecycle,
+        actionName,
         transitionedAt: execution.executedAt,
         values: processResult.agreementValues,
         configVersion:
