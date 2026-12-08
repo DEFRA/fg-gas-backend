@@ -31,7 +31,7 @@ export const auditDataBuilder = (args) => {
 
 const addAgreement = async (command, session) => {
   const { clientRef, code, eventData } = command;
-  const { agreementNumber, date } = eventData;
+  const { agreementNumber, date, status } = eventData;
 
   logger.info(
     `Adding agreement ${agreementNumber} for application ${clientRef} with code ${code} on ${date}`,
@@ -46,6 +46,7 @@ const addAgreement = async (command, session) => {
   const agreement = Agreement.new({
     agreementRef: agreementNumber,
     date,
+    status,
   });
 
   // store the agreement on the application

@@ -603,3 +603,349 @@ describe("agreementValueSchema", () => {
     expect(validate(value).error).toBeUndefined();
   });
 });
+
+const requirement = (overrides = {}) => ({
+  id: "requirement:1",
+  revision: 1,
+  templateCode: "FENCING",
+  templateConfigVersion: "1.0.0",
+  subjectRefs: ["action:1"],
+  origin: "seeded",
+  mandatory: false,
+  allowMultiple: false,
+  editable: true,
+  included: true,
+  status: "complete",
+  parameterValues: { metres: 10 },
+  lastModifiedBy: null,
+  lastModifiedAt: null,
+  changeHistory: [],
+  ...overrides,
+});
+
+const withRequirements = (...requirements) => ({
+  ...structuredClone(fpttAgreementValues),
+  items: [{ id: "item:1", code: "ITEM_A" }],
+  requirements,
+});
+
+describe("agreementValueSchema requirements", () => {
+  it("accepts an Agreement without requirements", () => {
+    expect(validate(fpttAgreementValues).error).toBeUndefined();
+  });
+
+  it("accepts requirements covering the agreement, its actions and its items", () => {
+    const value = withRequirements(
+      requirement({
+        id: "requirement:1",
+        templateCode: "RECORDS",
+        subjectRefs: [],
+      }),
+      requirement({
+        id: "requirement:2",
+        subjectRefs: ["action:1", "action:2"],
+      }),
+      requirement({
+        id: "requirement:3",
+        templateCode: "ITEMS",
+        subjectRefs: ["item:1"],
+      }),
+      requirement({
+        id: "requirement:4",
+        subjectRefs: ["action:1"],
+        splitFromId: "requirement:2",
+        included: false,
+        lastModifiedBy: { id: "operator-1", name: "Sam Operator" },
+        lastModifiedAt: "2026-12-01T10:00:00.000Z",
+        changeHistory: [
+          {
+            revision: 1,
+            action: "removed",
+            actor: { id: "operator-1", name: "Sam Operator" },
+            timestamp: "2026-12-01T10:00:00.000Z",
+            subjectRefs: ["action:1"],
+            splitFromId: "requirement:2",
+          },
+        ],
+      }),
+    );
+
+    expect(validate(value).error).toBeUndefined();
+  });
+
+  it.each([
+    [
+      "a split entry that names no moved subjects",
+      {
+        action: "split",
+        splitFromId: "requirement:2",
+        values: { before: {}, after: {} },
+      },
+      /changeHistory\[0\]\.subjectRefs" is required/,
+    ],
+    [
+      "a split entry that names both sides",
+      {
+        action: "split",
+        subjectRefs: ["action:1"],
+        splitFromId: "requirement:2",
+        splitRequirementId: "requirement:3",
+      },
+      /conflict between optional exclusive peers/,
+    ],
+    [
+      "wording on an edit",
+      {
+        action: "edited",
+        values: { before: {}, after: {} },
+        beforeText: "Maintain 10 metres of fencing.",
+      },
+      /changeHistory\[0\]\.beforeText" is not allowed/,
+    ],
+    [
+      "an edit without values",
+      { action: "edited" },
+      /changeHistory\[0\]\.values" is required/,
+    ],
+    [
+      "an addition without values",
+      { action: "added" },
+      /changeHistory\[0\]\.values" is required/,
+    ],
+    [
+      "values before an addition",
+      { action: "added", values: { before: {}, after: { metres: 10 } } },
+      /changeHistory\[0\]\.values\.before" must be \[null\]/,
+    ],
+    [
+      "no values before an edit",
+      { action: "edited", values: { before: null, after: { metres: 10 } } },
+      /changeHistory\[0\]\.values\.before" must be of type object/,
+    ],
+    [
+      "a split part without values",
+      {
+        action: "split",
+        subjectRefs: ["action:1"],
+        splitFromId: "requirement:2",
+      },
+      /changeHistory\[0\]\.values" is required/,
+    ],
+    [
+      "values on the source's split entry",
+      {
+        action: "split",
+        subjectRefs: ["action:1"],
+        splitRequirementId: "requirement:3",
+        values: { before: {}, after: {} },
+      },
+      /changeHistory\[0\]\.values" is not allowed/,
+    ],
+    [
+      "values on a removal",
+      { action: "removed", values: { before: {}, after: {} } },
+      /changeHistory\[0\]\.values" is not allowed/,
+    ],
+    [
+      "values on a restore",
+      { action: "restored", values: { before: {}, after: {} } },
+      /changeHistory\[0\]\.values" is not allowed/,
+    ],
+    [
+      "a split link on a restore",
+      {
+        action: "restored",
+        subjectRefs: ["action:1"],
+        splitFromId: "requirement:2",
+      },
+      /changeHistory\[0\]\.splitFromId" is not allowed/,
+    ],
+    [
+      "split details on an edit",
+      {
+        action: "edited",
+        subjectRefs: ["action:1"],
+        values: { before: {}, after: {} },
+      },
+      /changeHistory\[0\]\.subjectRefs" is not allowed/,
+    ],
+  ])("refuses %s", (_name, entry, message) => {
+    const value = withRequirements(
+      requirement({
+        lastModifiedBy: { id: "operator-1", name: "Sam Operator" },
+        lastModifiedAt: "2026-12-01T10:00:00.000Z",
+        changeHistory: [
+          {
+            revision: 1,
+            actor: { id: "operator-1", name: "Sam Operator" },
+            timestamp: "2026-12-01T10:00:00.000Z",
+            ...entry,
+          },
+        ],
+      }),
+    );
+
+    expect(validate(value).error?.message).toMatch(message);
+  });
+
+  it("accepts an incomplete requirement", () => {
+    const value = withRequirements(
+      requirement({ status: "incomplete", parameterValues: {} }),
+    );
+
+    expect(validate(value).error).toBeUndefined();
+  });
+
+  it("accepts the values each change that sets them records", () => {
+    const actor = { id: "operator-1", name: "Sam Operator" };
+    const at = "2026-12-01T10:00:00.000Z";
+    const value = withRequirements(
+      requirement({
+        id: "requirement:1",
+        revision: 3,
+        lastModifiedBy: actor,
+        lastModifiedAt: at,
+        changeHistory: [
+          {
+            revision: 2,
+            action: "edited",
+            actor,
+            timestamp: at,
+            values: { before: { metres: 5 }, after: { metres: 10 } },
+          },
+          {
+            revision: 3,
+            action: "split",
+            actor,
+            timestamp: at,
+            subjectRefs: ["action:2"],
+            splitRequirementId: "requirement:2",
+          },
+        ],
+      }),
+      requirement({
+        id: "requirement:2",
+        subjectRefs: ["action:2"],
+        splitFromId: "requirement:1",
+        parameterValues: { metres: 20 },
+        lastModifiedBy: actor,
+        lastModifiedAt: at,
+        changeHistory: [
+          {
+            revision: 1,
+            action: "split",
+            actor,
+            timestamp: at,
+            values: { before: { metres: 10 }, after: { metres: 20 } },
+            subjectRefs: ["action:2"],
+            splitFromId: "requirement:1",
+          },
+        ],
+      }),
+      requirement({
+        id: "requirement:3",
+        templateCode: "RECORDS",
+        origin: "added",
+        subjectRefs: [],
+        lastModifiedBy: actor,
+        lastModifiedAt: at,
+        changeHistory: [
+          {
+            revision: 1,
+            action: "added",
+            actor,
+            timestamp: at,
+            values: { before: null, after: { metres: 10 } },
+          },
+        ],
+      }),
+    );
+
+    expect(validate(value).error).toBeUndefined();
+  });
+
+  it.each([
+    ["text", "Maintain 10 metres of fencing."],
+    ["title", "Maintain fencing"],
+    ["categoryCode", "GENERAL"],
+  ])("rejects a requirement storing its %s", (key, stored) => {
+    expect(
+      validate(withRequirements(requirement({ [key]: stored }))).error?.message,
+    ).toContain(`"requirements[0].${key}" is not allowed`);
+  });
+
+  it("rejects a requirement covering an unknown action", () => {
+    expect(
+      validate(withRequirements(requirement({ subjectRefs: ["action:9"] })))
+        .error?.message,
+    ).toContain(
+      "requirements[0].subjectRefs references an unknown action or item",
+    );
+  });
+
+  it("rejects a requirement mixing actions and items", () => {
+    expect(
+      validate(
+        withRequirements(requirement({ subjectRefs: ["action:1", "item:1"] })),
+      ).error?.message,
+    ).toContain("requirements[0].subjectRefs must not mix actions and items");
+  });
+
+  it.each([
+    ["itself", "requirement:1"],
+    ["an unknown requirement", "requirement:7"],
+  ])("rejects a requirement split from %s", (_label, splitFromId) => {
+    expect(
+      validate(withRequirements(requirement({ splitFromId }))).error?.message,
+    ).toContain(
+      "requirements[0].splitFromId must reference another requirement",
+    );
+  });
+
+  it.each([
+    ["an action", ["action:1", "action:2"], ["action:2"]],
+    ["the agreement", [], []],
+  ])(
+    "rejects two included requirements from one template covering %s",
+    (_label, firstRefs, secondRefs) => {
+      const value = withRequirements(
+        requirement({ id: "requirement:1", subjectRefs: firstRefs }),
+        requirement({ id: "requirement:2", subjectRefs: secondRefs }),
+      );
+
+      expect(validate(value).error?.message).toContain(
+        "requirements[1] covers a subject another included requirement from its template already covers",
+      );
+    },
+  );
+
+  it("rejects a repeatable requirement covering the subject of one that is not", () => {
+    const value = withRequirements(
+      requirement({ id: "requirement:1" }),
+      requirement({ id: "requirement:2", allowMultiple: true }),
+    );
+
+    expect(validate(value).error?.message).toContain(
+      "requirements[1] covers a subject another included requirement from its template already covers",
+    );
+  });
+
+  it("rejects duplicate requirement IDs", () => {
+    const value = withRequirements(
+      requirement({ templateCode: "A" }),
+      requirement({ templateCode: "B" }),
+    );
+
+    expect(validate(value).error?.message).toContain(
+      '"requirements[1]" contains a duplicate value',
+    );
+  });
+
+  it("rejects an excluded mandatory requirement", () => {
+    expect(
+      validate(
+        withRequirements(requirement({ mandatory: true, included: false })),
+      ).error?.message,
+    ).toContain("is mandatory, so must be included");
+  });
+});

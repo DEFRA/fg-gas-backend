@@ -118,6 +118,35 @@ describe("addAgreementUseCase", () => {
   });
 });
 
+describe("addAgreementUseCase for a draft agreement", () => {
+  it("stores the agreement as a draft when Agreements created a draft", async () => {
+    vi.clearAllMocks();
+    findByClientRefAndCode.mockResolvedValue(
+      createTestApplication({
+        clientRef: "test-client-ref",
+        code: "test-code",
+      }),
+    );
+
+    await addAgreementUseCase(
+      {
+        clientRef: "test-client-ref",
+        code: "test-code",
+        eventData: {
+          agreementNumber: "agreement-123",
+          date: "2024-01-01T12:00:00Z",
+          status: "draft",
+        },
+      },
+      {},
+    );
+
+    expect(
+      update.mock.calls[0][0].agreements["agreement-123"].latestStatus,
+    ).toBe("DRAFT");
+  });
+});
+
 describe("auditDataBuilder", () => {
   const eventData = {
     agreementNumber: "agreement-123",

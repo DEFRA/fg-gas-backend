@@ -103,6 +103,9 @@ const KNOWN = {
       "totalAmountPence",
       "actions.code",
       "actions.quantity",
+      "requirements.templateCode",
+      "requirements.status",
+      "requirements.included",
     ],
   },
   payments: {

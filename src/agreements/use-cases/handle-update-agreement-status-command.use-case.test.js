@@ -1,7 +1,9 @@
 import Boom from "@hapi/boom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { logger } from "../../common/logger.js";
+import { saveEvents } from "../../events/index.js";
 import { writeAuditEvent } from "../../events/write-audit-event.js";
+import { IncompleteAgreementRequirementsError } from "../models/incomplete-agreement-requirements.error.js";
 import { InvalidAgreementTransitionError } from "../models/invalid-agreement-transition.error.js";
 import { findVersionByIdempotencyKey } from "../repositories/agreement.repository.js";
 import { commitAgreementAction } from "./execute-agreement-action.use-case.js";
@@ -9,6 +11,10 @@ import { handleUpdateAgreementStatusCommandUseCase } from "./handle-update-agree
 import { loadCurrentAgreementContext } from "./load-current-agreement-context.js";
 
 vi.mock("../../events/write-audit-event.js");
+vi.mock("../../events/index.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  saveEvents: vi.fn(),
+}));
 vi.mock("../repositories/agreement.repository.js");
 vi.mock("./execute-agreement-action.use-case.js", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -32,6 +38,35 @@ const agreement = {
   configVersion: "1.1.0",
   correlationId: "agreement-correlation-id",
   state: "offered",
+};
+
+const incomplete = (agreementNumber) =>
+  new IncompleteAgreementRequirementsError({
+    agreementNumber,
+    incompleteIds: ["requirement:2", "requirement:5"],
+  });
+
+const offerCommand = {
+  ...command,
+  id: "offer-command-id",
+  data: { ...command.data, status: "offered", reportIfNotReady: true },
+};
+
+const draft = { ...agreement, clientRef: "client-ref-1", state: "draft" };
+
+const notReadyDraft = (refusal = incomplete(draft.agreementNumber)) => {
+  const agreementDefinition = {
+    resolveActionForStatus: vi
+      .fn()
+      .mockReturnValue({ transition: { action: "offer" } }),
+    executeAction: vi.fn().mockRejectedValue(refusal),
+  };
+  loadCurrentAgreementContext.mockResolvedValue({
+    agreement: draft,
+    agreementDefinition,
+  });
+
+  return agreementDefinition;
 };
 
 describe("handleUpdateAgreementStatusCommandUseCase", () => {
@@ -157,6 +192,70 @@ describe("handleUpdateAgreementStatusCommandUseCase", () => {
       null,
     );
   });
+
+  it("holds an offer back while requirements are incomplete, without retry", async () => {
+    notReadyDraft();
+
+    await expect(
+      handleUpdateAgreementStatusCommandUseCase(offerCommand),
+    ).resolves.toBeUndefined();
+
+    expect(commitAgreementAction).not.toHaveBeenCalled();
+    expect(saveEvents).toHaveBeenCalledWith([
+      expect.objectContaining({
+        event: expect.objectContaining({
+          type: "io.onsite.agreement.status.updated",
+          data: expect.objectContaining({
+            agreementNumber: draft.agreementNumber,
+            clientRef: "client-ref-1",
+            code: "pigs-might-fly",
+            status: "draft",
+          }),
+        }),
+      }),
+    ]);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agreementNumber: draft.agreementNumber,
+        clientRef: "client-ref-1",
+        incompleteIds: ["requirement:2", "requirement:5"],
+      }),
+      expect.stringContaining("requirement:2, requirement:5"),
+    );
+    expect(writeAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "failure",
+        details: expect.objectContaining({
+          state: "draft",
+          attemptedState: "offered",
+          incompleteIds: ["requirement:2", "requirement:5"],
+        }),
+      }),
+      null,
+    );
+  });
+
+  it.each([
+    ["withdrawn", {}],
+    ["cancelled", {}],
+    ["offered", {}],
+    ["offered", { reportIfNotReady: false }],
+  ])(
+    "fails, never holding back, a command for %s that does not ask to wait for the requirements",
+    async (status, intent) => {
+      const refusal = incomplete(draft.agreementNumber);
+      notReadyDraft(refusal);
+
+      await expect(
+        handleUpdateAgreementStatusCommandUseCase({
+          ...command,
+          data: { ...command.data, status, ...intent },
+        }),
+      ).rejects.toBe(refusal);
+
+      expect(saveEvents).not.toHaveBeenCalled();
+    },
+  );
 
   it("acknowledges a lost concurrent transition without retry", async () => {
     const action = { transition: { action: "withdraw" } };

@@ -1,5 +1,8 @@
 import Boom from "@hapi/boom";
 import { describe, expect, it } from "vitest";
+import { Agreement } from "../agreement.js";
+import { IncompleteAgreementRequirementsError } from "../incomplete-agreement-requirements.error.js";
+import { Requirement } from "../requirement.js";
 import { AgreementDefinition } from "./agreement-definition.js";
 
 const validDefinition = {
@@ -63,6 +66,7 @@ describe("AgreementDefinition", () => {
         application: { applicant: "Test Farmer" },
       },
       execution,
+      requirementsDefinition: null,
     });
 
     expect(agreement).toMatchObject({
@@ -237,5 +241,124 @@ describe("AgreementDefinition", () => {
         state: "unknown-state",
       }),
     ).toThrow('Unknown state "unknown-state" for agreement code "test-code"');
+  });
+});
+
+describe("AgreementDefinition draft states", () => {
+  const draftDefinition = () => {
+    const configuration = structuredClone(validDefinition);
+    configuration.create.target = "draft";
+    configuration.states.draft = {
+      page: "offered",
+      applicantVisible: false,
+      requirementsEditable: true,
+      on: { offer: { target: "offered" }, cancel: { target: "cancelled" } },
+    };
+    configuration.states.cancelled = {
+      page: "offered",
+      applicantVisible: false,
+    };
+    return new AgreementDefinition(configuration);
+  };
+
+  const draftAgreement = (requirements) =>
+    new Agreement({
+      agreementNumber: "TST123456789",
+      version: 1,
+      state: "draft",
+      requirements: requirements.map(
+        (requirement) => new Requirement(requirement),
+      ),
+    });
+
+  const execute = (definition, agreement, actionName) =>
+    definition.executeAction({
+      agreement,
+      actionName,
+      values: {},
+      execution: {
+        correlationId: "action-correlation-id",
+        executedAt: "2026-08-06T12:00:00.000Z",
+      },
+    });
+
+  it("answers the state's applicant visibility and editability", () => {
+    const definition = draftDefinition();
+
+    expect(definition.isApplicantVisible("draft")).toBe(false);
+    expect(definition.isApplicantVisible("offered")).toBe(true);
+    expect(definition.isRequirementsEditable("draft")).toBe(true);
+    expect(definition.isRequirementsEditable("offered")).toBe(false);
+  });
+
+  it("answers a hidden state as if the agreement did not exist", () => {
+    const definition = draftDefinition();
+
+    expect(() => definition.assertApplicantVisible("offered")).not.toThrow();
+    try {
+      definition.assertApplicantVisible("draft");
+      expect.unreachable("expected the draft to be hidden");
+    } catch (error) {
+      expect(error.output.statusCode).toBe(404);
+      expect(error.message).toBe("Agreement not found");
+    }
+  });
+
+  it("refuses requirement changes outside an editable state", () => {
+    const definition = draftDefinition();
+
+    expect(() => definition.assertRequirementsEditable("draft")).not.toThrow();
+    try {
+      definition.assertRequirementsEditable("offered");
+      expect.unreachable("expected the offered state to be read only");
+    } catch (error) {
+      expect(error.output.statusCode).toBe(409);
+      expect(error.output.payload.errorCode).toBe("AGREEMENT_NOT_EDITABLE");
+    }
+  });
+
+  it("holds an agreement in a state the applicant sees to complete requirements", () => {
+    const definition = draftDefinition();
+    const agreement = draftAgreement([
+      { id: "requirement:1", included: true, status: "incomplete" },
+    ]);
+
+    expect(() =>
+      definition.assertRequirementsCompleteIn(agreement, "draft"),
+    ).not.toThrow();
+    expect(() =>
+      definition.assertRequirementsCompleteIn(agreement, "offered"),
+    ).toThrow(IncompleteAgreementRequirementsError);
+  });
+
+  it("refuses to offer a draft with incomplete requirements", async () => {
+    const agreement = draftAgreement([
+      { id: "requirement:1", included: true, status: "incomplete" },
+    ]);
+
+    await expect(
+      execute(draftDefinition(), agreement, "offer"),
+    ).rejects.toBeInstanceOf(IncompleteAgreementRequirementsError);
+  });
+
+  it("offers a draft whose included requirements are complete", async () => {
+    const agreement = draftAgreement([
+      { id: "requirement:1", included: true, status: "complete" },
+      { id: "requirement:2", included: false, status: "incomplete" },
+    ]);
+
+    const result = await execute(draftDefinition(), agreement, "offer");
+
+    expect(result.agreement.state).toBe("offered");
+  });
+
+  it("cancels a draft with incomplete requirements", async () => {
+    const agreement = draftAgreement([
+      { id: "requirement:1", included: true, status: "incomplete" },
+    ]);
+
+    const result = await execute(draftDefinition(), agreement, "cancel");
+
+    expect(result.agreement.state).toBe("cancelled");
   });
 });

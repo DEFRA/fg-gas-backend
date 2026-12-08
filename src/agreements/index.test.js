@@ -6,6 +6,10 @@ import {
   storeDefinition,
   storedDefinitionVersions,
 } from "../common/config-broker/definition-stores.js";
+import {
+  checkDefinition,
+  clearDefinitionChecks,
+} from "../common/config-broker/definition-checks.js";
 import { config } from "../common/config.js";
 import {
   clearExploreSources,
@@ -18,15 +22,20 @@ import {
 } from "../common/internal-command-handlers.js";
 import { internalCommandTypes } from "../common/internal-command-types.js";
 import { agreements } from "./index.js";
+import { RequirementsDefinition } from "./models/requirement-definitions/requirements-definition.js";
 import { findStoredVersions } from "./repositories/agreement-definition.repository.js";
+import { findStoredVersions as findStoredRequirementVersions } from "./repositories/requirement-definition.repository.js";
 import { findStoredAgreementDefinition } from "./use-cases/find-stored-agreement-definition.js";
 import { storeAgreementDefinition } from "./use-cases/store-agreement-definition.js";
+import { storeRequirementsDefinition } from "./use-cases/store-requirements-definition.js";
 import { handleCreateAgreementCommandUseCase } from "./use-cases/handle-create-agreement-command.use-case.js";
 import { handleUpdateAgreementStatusCommandUseCase } from "./use-cases/handle-update-agreement-status-command.use-case.js";
 
 vi.mock("./repositories/agreement-definition.repository.js");
 vi.mock("./use-cases/find-stored-agreement-definition.js");
 vi.mock("./use-cases/store-agreement-definition.js");
+vi.mock("./repositories/requirement-definition.repository.js");
+vi.mock("./use-cases/store-requirements-definition.js");
 
 describe("agreements", () => {
   const originalLegacyCodes = config.legacyAgreementGrantCodes;
@@ -38,6 +47,7 @@ describe("agreements", () => {
   afterEach(() => {
     clearInternalCommandHandlers();
     clearDefinitionStores();
+    clearDefinitionChecks();
     clearExploreSources();
     config.legacyAgreementGrantCodes = originalLegacyCodes;
     vi.resetAllMocks();
@@ -221,5 +231,50 @@ describe("agreements", () => {
     await storeDefinition("agreement", file, session);
 
     expect(storeAgreementDefinition).toHaveBeenCalledWith(file, session);
+  });
+
+  it("registers the requirements definition check", async () => {
+    const compiled = { code: "woodland" };
+    vi.spyOn(RequirementsDefinition, "fromPublished").mockReturnValue(compiled);
+    await hapi.server().register(agreements);
+    const definition = { code: "woodland" };
+
+    expect(
+      checkDefinition("requirements", {
+        definition,
+        grantCode: "woodland",
+        version: "1.0.1",
+      }),
+    ).toBe(compiled);
+    expect(RequirementsDefinition.fromPublished).toHaveBeenCalledWith(
+      definition,
+      "woodland",
+      "1.0.1",
+    );
+  });
+
+  it("registers the requirements definition store, which no one reads back whole", async () => {
+    findStoredRequirementVersions.mockResolvedValue(["1.0.1"]);
+    await hapi.server().register(agreements);
+    const ref = { grantCode: "woodland", version: "1.0.1" };
+    const file = { ...ref, definition: {} };
+    const session = { id: "transaction" };
+
+    await expect(
+      storedDefinitionVersions("requirements", "woodland", ["1.0.1"], session),
+    ).resolves.toEqual(new Set(["1.0.1"]));
+    await expect(
+      findStoredDefinition("requirements", ref, { maxBytes: 1024 }),
+    ).rejects.toThrow(
+      "The requirements definition store cannot find a stored definition",
+    );
+    await storeDefinition("requirements", file, session);
+
+    expect(findStoredRequirementVersions).toHaveBeenCalledWith(
+      "woodland",
+      ["1.0.1"],
+      session,
+    );
+    expect(storeRequirementsDefinition).toHaveBeenCalledWith(file, session);
   });
 });

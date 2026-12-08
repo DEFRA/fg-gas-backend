@@ -33,4 +33,22 @@ describe("UpdateAgreementStatusCommand", () => {
       messageGroupId: "application-123-code-1",
     });
   });
+
+  it("asks to be reported as not ready while the agreement's requirements are incomplete", () => {
+    const event = new UpdateAgreementStatusCommand({
+      clientRef: "application-123",
+      code: "code-1",
+      status: AgreementServiceStatus.Offered,
+      agreementNumber: "agreement-1234",
+      reportIfNotReady: true,
+    });
+
+    expect(event.data).toEqual({
+      clientRef: "application-123",
+      code: "code-1",
+      status: "offered",
+      agreementNumber: "agreement-1234",
+      reportIfNotReady: true,
+    });
+  });
 });

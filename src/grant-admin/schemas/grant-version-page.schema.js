@@ -41,6 +41,7 @@ const grantVersionHeaderSchema = Joi.object({
     grant: definitionFileSchema.required(),
     agreement: definitionFileSchema,
     payment: definitionFileSchema,
+    requirements: definitionFileSchema,
   })
     .required()
     .label("DefinitionFiles"),
@@ -247,6 +248,6 @@ export const grantVersionPageSchemas = {
 };
 
 export const fetchDefinitionsResponseSchema = definitionFetchResultSchema(
-  ["grant", "agreement", "payment"],
+  ["grant", "agreement", "payment", "requirements"],
   "Grant",
 );

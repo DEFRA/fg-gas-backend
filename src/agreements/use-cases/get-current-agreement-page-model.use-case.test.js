@@ -1,7 +1,8 @@
+import Boom from "@hapi/boom";
 import { describe, expect, it, vi } from "vitest";
 import { buildAgreementPageModel } from "../services/build-agreement-page-model.js";
 import { getCurrentAgreementPageModelUseCase } from "./get-current-agreement-page-model.use-case.js";
-import { loadCurrentAgreementContext } from "./load-current-agreement-context.js";
+import { loadApplicantAgreementContext } from "./load-current-agreement-context.js";
 
 vi.mock("../../events/write-audit-event.js");
 vi.mock("../services/build-agreement-page-model.js");
@@ -18,7 +19,7 @@ describe("getCurrentAgreementPageModelUseCase", () => {
       resolvePageForState: vi.fn().mockReturnValue({ pageId: "offer" }),
     };
     const pageModel = { agreement: { agreementNumber: "PMF123" } };
-    loadCurrentAgreementContext.mockResolvedValue({
+    loadApplicantAgreementContext.mockResolvedValue({
       agreement,
       agreementDefinition,
     });
@@ -33,5 +34,17 @@ describe("getCurrentAgreementPageModelUseCase", () => {
       page: "offer",
       mode: "view",
     });
+  });
+
+  it("answers an agreement the applicant may not see as not found, without rendering it", async () => {
+    loadApplicantAgreementContext.mockRejectedValue(
+      Boom.notFound("Agreement not found"),
+    );
+    buildAgreementPageModel.mockClear();
+
+    await expect(
+      getCurrentAgreementPageModelUseCase({ agreementNumber: "PMF123" }),
+    ).rejects.toMatchObject({ output: { statusCode: 404 } });
+    expect(buildAgreementPageModel).not.toHaveBeenCalled();
   });
 });

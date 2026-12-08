@@ -1,10 +1,16 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { pmfAgreementDefinitionFixture } from "../../../test/fixtures/pmf-agreement-definition.js";
 import { AgreementDefinition } from "../models/agreement-definitions/agreement-definition.js";
+import { RequirementsDefinition } from "../models/requirement-definitions/requirements-definition.js";
+import { Requirement } from "../models/requirement.js";
+import { loadPinnedRequirementsDefinition } from "../use-cases/load-requirements-definition.js";
 import {
   buildAgreementDocumentPageModel,
   buildAgreementPageModel,
 } from "./build-agreement-page-model.js";
+
+vi.mock("../use-cases/load-requirements-definition.js");
 
 const pmfAgreementDefinition = structuredClone(pmfAgreementDefinitionFixture);
 const creationDefinition = {
@@ -968,5 +974,150 @@ describe("buildAgreementPageModel", () => {
       'Unable to build page model "offer" for agreement "TST123"',
     );
     expect(error.message).not.toContain(agreement.identifiers.sbi);
+  });
+});
+
+describe("an agreement with requirements", () => {
+  const rawRequirements = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../../test/fixtures/requirements/requirements.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const requirement = (id, templateCode, status, parameterValues) =>
+    Requirement.fromDocument({
+      id,
+      revision: 1,
+      templateCode,
+      templateConfigVersion: "1.0.0",
+      subjectRefs: [],
+      origin: "seeded",
+      mandatory: true,
+      allowMultiple: false,
+      editable: true,
+      included: true,
+      status,
+      parameterValues,
+      lastModifiedBy: null,
+      lastModifiedAt: null,
+      changeHistory: [],
+    });
+  const withRequirements = {
+    ...agreement,
+    requirements: [
+      requirement("requirement:2", "ITEM_COMPLETION", "complete", {
+        completionDate: "2027-03-01",
+      }),
+      requirement("requirement:1", "ACT_SITE_VISITS", "complete", {
+        visitsPerYear: 2,
+      }),
+    ],
+  };
+  const callEndpoint = vi.fn();
+  const agreementDefinition = new AgreementDefinition(
+    {
+      code: "test",
+      configVersion: "1",
+      agreementNumberPrefix: "TST",
+      processDefinitions: {
+        READ_REQUIREMENTS: {
+          type: "endpoint",
+          endpoint: { method: "POST", path: "/read", service: "LAND_GRANTS" },
+          request: { body: { texts: "$.agreement.requirements.text" } },
+          output: { totalAmountPence: "$.response.totalAmountPence" },
+        },
+      },
+      create: creationDefinition,
+      states: {
+        offered: { page: "offer", processes: ["READ_REQUIREMENTS"] },
+        accepted: { page: "offer" },
+      },
+      pages: {
+        offer: {
+          title: "Offer",
+          components: [
+            {
+              component: "table",
+              rowsRef:
+                "jsonata:[$.agreement.requirements[included = true]^(categoryOrder, order)]",
+              rows: [{ text: "@.referenceCode" }, { text: "@.text" }],
+            },
+            {
+              component: "repeat",
+              itemsRef:
+                "jsonata:[$.agreement.requirements[included = true]^(categoryOrder, order)]",
+              items: [
+                { component: "heading", level: 4, text: "@.title" },
+                {
+                  component: "component-container",
+                  contentRef: "@.components",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    { callEndpoint },
+  );
+  const siteVisits =
+    "You must allow up to 2 visits a year at the site of this activity.";
+  const completion = "You must complete this item by 1 March 2027.";
+
+  it("words each requirement from the definition it was recorded from, for the page and its processes alike", async () => {
+    callEndpoint.mockResolvedValue({ totalAmountPence: 100 });
+    vi.mocked(loadPinnedRequirementsDefinition).mockResolvedValue(
+      RequirementsDefinition.fromPublished(
+        rawRequirements,
+        rawRequirements.code,
+        "1.0.0",
+      ),
+    );
+
+    const model = await buildAgreementPageModel({
+      agreement: withRequirements,
+      agreementDefinition,
+      page: "offer",
+      mode: "view",
+    });
+
+    expect(loadPinnedRequirementsDefinition).toHaveBeenCalledWith({
+      code: "test",
+      configVersion: "1.0.0",
+    });
+    expect(JSON.stringify(model.components)).toBe(
+      JSON.stringify([
+        {
+          component: "table",
+          rows: [
+            [{ text: "A4" }, { text: siteVisits }],
+            [{ text: "A3" }, { text: completion }],
+          ],
+        },
+        { component: "heading", level: 4, text: "Allow site visits" },
+        { component: "paragraph", text: siteVisits },
+        { component: "heading", level: 4, text: "Complete each item" },
+        { component: "paragraph", text: completion },
+      ]),
+    );
+    expect(callEndpoint).toHaveBeenCalledWith(expect.anything(), {
+      BODY: { texts: [completion, siteVisits] },
+    });
+  });
+
+  it("reads an agreement without requirements as it is", async () => {
+    vi.mocked(loadPinnedRequirementsDefinition).mockClear();
+
+    await buildAgreementPageModel({
+      agreement,
+      agreementDefinition: definition,
+      page: "offer",
+      mode: "view",
+    });
+
+    expect(loadPinnedRequirementsDefinition).not.toHaveBeenCalled();
   });
 });

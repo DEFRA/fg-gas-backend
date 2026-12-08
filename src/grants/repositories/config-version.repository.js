@@ -58,7 +58,7 @@ const definitionLocationUpdate = (definitionType, s3Key) => ({
 
 export const upsert = async (
   configVersion,
-  { agreementS3Key, paymentS3Key } = {},
+  { agreementS3Key, paymentS3Key, requirementsS3Key } = {},
 ) => {
   const doc = configVersion.toDocument();
 
@@ -94,6 +94,8 @@ export const upsert = async (
             definitionLocationUpdate("agreement", agreementS3Key)),
           ...(paymentS3Key &&
             definitionLocationUpdate("payment", paymentS3Key)),
+          ...(requirementsS3Key &&
+            definitionLocationUpdate("requirements", requirementsS3Key)),
         },
       },
       withWorstFetchStatus,

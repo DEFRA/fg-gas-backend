@@ -153,6 +153,16 @@ describe("agreementDefinitionSchema", () => {
     expect(error).toBeUndefined();
   });
 
+  it("allows a state to hide its agreement and open its requirements for editing", () => {
+    const definition = structuredClone(pmfAgreementDefinition);
+    definition.states.offered.applicantVisible = false;
+    definition.states.offered.requirementsEditable = true;
+
+    const { error } = validate(definition);
+
+    expect(error).toBeUndefined();
+  });
+
   it("rejects render Processes on page definitions", () => {
     const definition = structuredClone(pmfAgreementDefinition);
     definition.pages.offered.processes = ["GENERATE_OFFER"];
@@ -377,7 +387,7 @@ describe("agreementDefinitionSchema resolver instructions", () => {
     [
       "a container with no content",
       [{ component: "component-container" }],
-      /"pages\.offered\.components\[0\]\.content" is required/,
+      /"pages\.offered\.components\[0\]" must contain at least one of \[content, contentRef\]/,
     ],
     [
       "a table with no rowsRef",
@@ -498,7 +508,7 @@ describe("agreementDefinitionSchema resolver instructions", () => {
     ];
 
     expect(messagesFor(withComponents(components))).toMatch(
-      /"pages\.offered\.components\[0\]\.items\[0\]\.content" is required/,
+      /"pages\.offered\.components\[0\]\.items\[0\]" must contain at least one of \[content, contentRef\]/,
     );
   });
 
@@ -509,6 +519,31 @@ describe("agreementDefinitionSchema resolver instructions", () => {
 
     expect(messagesFor(definition)).toMatch(
       /"templates\.paymentSummary\.annual\.content" must be an array/,
+    );
+  });
+
+  it("accepts a container whose content is referenced", () => {
+    const definition = withComponents([
+      {
+        component: "component-container",
+        contentRef: "$.agreement.requirements[0].components",
+      },
+    ]);
+
+    expect(validate(definition).error).toBeUndefined();
+  });
+
+  it("fails when a container both configures and references its content", () => {
+    const components = [
+      {
+        component: "component-container",
+        content: [{ component: "paragraph", text: "x" }],
+        contentRef: "$.agreement.requirementComponents",
+      },
+    ];
+
+    expect(messagesFor(withComponents(components))).toMatch(
+      /"pages\.offered\.components\[0\]" contains a conflict between exclusive peers \[content, contentRef\]/,
     );
   });
 });

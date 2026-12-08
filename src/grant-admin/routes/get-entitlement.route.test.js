@@ -112,6 +112,7 @@ describe("getEntitlementRoute", () => {
     vi.clearAllMocks();
     getApplicationClaimsOverview.mockResolvedValue({
       claimsPage: { details: { banner } },
+      availableTabs: ["claims", "requirements"],
       applicationContext: {},
       creationOptions: [],
       claimsRequiredRoles: null,
@@ -156,6 +157,7 @@ describe("getEntitlementRoute", () => {
     });
     expect(result.result).toEqual({
       banner,
+      availableTabs: ["claims", "requirements"],
       availableEntitlements: [],
       claimableEntitlements: [{ ...claimableEntitlement, canEdit: true }],
       claimsRequiredRoles: null,
@@ -195,6 +197,7 @@ describe("getEntitlementRoute", () => {
     it("answers the access Grants decided, with the roles it was decided on", async () => {
       getApplicationClaimsOverview.mockResolvedValue({
         claimsPage: { details: { banner } },
+        availableTabs: ["claims", "requirements"],
         applicationContext: {},
         creationOptions: [],
         claimsRequiredRoles: CLAIMS_ROLES,

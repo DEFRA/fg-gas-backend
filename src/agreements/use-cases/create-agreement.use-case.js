@@ -18,6 +18,7 @@ import {
 import { buildAgreementCreationAudit } from "../services/agreement-audit.js";
 import { createAgreementPublications } from "../services/integrations/create-publications.js";
 import { loadAgreementDefinition } from "./load-agreement-definition.js";
+import { loadRequirementsDefinition } from "./load-requirements-definition.js";
 
 const createAgreement = async (input) => {
   const { clientRef, code, currentConfigVersion } = input;
@@ -42,6 +43,11 @@ const createAgreement = async (input) => {
   const agreement = await definition.createAgreement({
     input,
     execution,
+    requirementsDefinition: await loadRequirementsDefinition({
+      code,
+      configVersion: definition.configVersion,
+      resolution: "exact",
+    }),
   });
 
   return persistWithAgreementNumberRetry(definition, agreement);

@@ -1,6 +1,7 @@
 import Joi from "joi";
 import { describe, expect, it, vi } from "vitest";
 import { Agreement } from "../agreement.js";
+import { Requirement } from "../requirement.js";
 import { AgreementDefinition } from "./agreement-definition.js";
 
 const currentAgreement = new Agreement({
@@ -228,6 +229,52 @@ describe("AgreementDefinition transition-value mapping", () => {
 
     await expect(runAcceptance(definition)).rejects.toThrow(
       "cannot change immutable Agreement field",
+    );
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("rejects a transition that drops an item a requirement covers", async () => {
+    const execute = vi.fn();
+    const values = { ...transitionValues, items: [] };
+    const definition = createDefinition({ values, execute });
+    const covered = new Agreement({
+      ...currentAgreement,
+      requirements: [
+        Requirement.fromDocument({
+          id: "requirement:1",
+          revision: 1,
+          templateCode: "PLAN_REVIEW",
+          templateConfigVersion: "1.0.0",
+          referenceCode: null,
+          categoryCode: "GENERAL",
+          categoryLabel: "General",
+          categoryOrder: 1,
+          order: 1,
+          title: "Review the plan",
+          subjectRefs: ["item:1"],
+          origin: "seeded",
+          mandatory: true,
+          allowMultiple: false,
+          editable: false,
+          included: true,
+          status: "complete",
+          parameterValues: {},
+          text: "Review the plan each year.",
+          components: [
+            { component: "paragraph", text: "Review the plan each year." },
+          ],
+          lastModifiedBy: null,
+          lastModifiedAt: null,
+          changeHistory: [],
+        }),
+      ],
+    });
+
+    await expect(
+      runAcceptance(createDefinition({ values })),
+    ).resolves.toBeDefined();
+    await expect(runAcceptance(definition, covered)).rejects.toThrow(
+      "produced invalid transition values",
     );
     expect(execute).not.toHaveBeenCalled();
   });

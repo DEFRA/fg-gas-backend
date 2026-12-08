@@ -376,7 +376,7 @@ describe("findGrantLifecycle", () => {
         process: "REQUEST_APPLICATION_WITHDRAWAL",
         setsStatus: "APPLICATION_WITHDRAWN",
         tellsCw: true,
-        onlyWhen: "no agreement is on offer",
+        onlyWhen: "no agreement is drafted or on offer",
       },
     ]);
   });

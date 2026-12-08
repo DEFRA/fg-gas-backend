@@ -1,0 +1,141 @@
+{
+  "agreementNumberPrefix": "EGR",
+  "code": "example-grant-with-requirements",
+  "create": {
+    "target": "draft",
+    "application": "$.input.answers",
+    "values": {
+      "actions": {
+        "itemsRef": "$.application.activities",
+        "items": {
+          "code": "@.code",
+          "description": "@.description",
+          "quantity": "@.quantity",
+          "unit": "@.unit"
+        }
+      },
+      "items": {
+        "itemsRef": "$.application.capitalItems",
+        "items": {
+          "code": "@.code",
+          "description": "@.description",
+          "quantity": "@.quantity",
+          "unit": "@.unit"
+        }
+      }
+    }
+  },
+  "states": {
+    "draft": {
+      "applicantVisible": false,
+      "requirementsEditable": true,
+      "on": {
+        "offer": {
+          "target": "offered"
+        },
+        "withdraw": {
+          "target": "withdrawn"
+        }
+      }
+    },
+    "offered": {
+      "applicantVisible": true,
+      "requirementsEditable": false,
+      "page": "offered",
+      "on": {
+        "accept": {
+          "target": "accepted"
+        }
+      }
+    },
+    "accepted": {
+      "applicantVisible": true,
+      "requirementsEditable": false,
+      "page": "accepted"
+    },
+    "withdrawn": {
+      "page": "accepted",
+      "applicantVisible": false,
+      "requirementsEditable": false
+    }
+  },
+  "pages": {
+    "document": {
+      "title": "Example grant agreement document",
+      "layout": "document",
+      "watermarks": {
+        "draft": "DRAFT"
+      },
+      "components": [
+        {
+          "component": "heading",
+          "level": 1,
+          "text": "Example grant agreement document"
+        }
+      ],
+      "sections": [
+        {
+          "id": "agreement-requirements",
+          "title": "Agreement requirements",
+          "components": [
+            {
+              "component": "repeat",
+              "itemsRef": "jsonata:[$.agreement.requirements[included = true]^(categoryOrder, order)]",
+              "items": [
+                {
+                  "component": "heading",
+                  "level": 4,
+                  "text": "@.title"
+                },
+                {
+                  "component": "component-container",
+                  "contentRef": "@.components"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "offered": {
+      "title": "Review your agreement offer",
+      "components": [
+        {
+          "component": "heading",
+          "level": 1,
+          "text": "Review your agreement offer"
+        },
+        {
+          "component": "table",
+          "head": [
+            {
+              "text": "Code"
+            },
+            {
+              "text": "Requirement"
+            }
+          ],
+          "rowsRef": "jsonata:[$.agreement.requirements[included = true]^(categoryOrder, order)]",
+          "rows": [
+            {
+              "text": "@.referenceCode"
+            },
+            {
+              "text": "@.text"
+            }
+          ]
+        }
+      ]
+    },
+    "accepted": {
+      "title": "Your agreement is now active",
+      "components": [
+        {
+          "component": "heading",
+          "level": 1,
+          "text": "Your agreement is now active"
+        }
+      ]
+    }
+  }
+}

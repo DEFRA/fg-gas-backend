@@ -7,12 +7,17 @@ import {
 import { logger } from "../../common/logger.js";
 import { validateConfigDefinitions } from "./validate-config-definitions.js";
 
-const { mockFetchConfigFile, mockCheckAgreement, mockCompilePayment } =
-  vi.hoisted(() => ({
-    mockFetchConfigFile: vi.fn(),
-    mockCheckAgreement: vi.fn(),
-    mockCompilePayment: vi.fn(),
-  }));
+const {
+  mockFetchConfigFile,
+  mockCheckAgreement,
+  mockCompilePayment,
+  mockCompileRequirements,
+} = vi.hoisted(() => ({
+  mockFetchConfigFile: vi.fn(),
+  mockCheckAgreement: vi.fn(),
+  mockCompilePayment: vi.fn(),
+  mockCompileRequirements: vi.fn(),
+}));
 
 vi.mock("../../common/logger.js");
 
@@ -63,6 +68,9 @@ beforeEach(() => {
   registerDefinitionCheck("payment", ({ definition, grantCode }) =>
     mockCompilePayment(definition, grantCode),
   );
+  registerDefinitionCheck("requirements", ({ definition, version }) =>
+    mockCompileRequirements(definition, version),
+  );
   mockFetchConfigFile.mockResolvedValue(grantDefinition);
 });
 
@@ -94,12 +102,51 @@ describe("validateConfigDefinitions", () => {
     );
   });
 
+  it("asks Agreements to check the requirements definition", async () => {
+    await validate({
+      grant: "woodland/1.2.0/gas/gas.json",
+      requirements: "woodland/1.2.0/gas/requirements.json",
+    });
+
+    expect(mockFetchConfigFile).toHaveBeenCalledWith(
+      "configs-bucket",
+      "woodland/1.2.0/gas/requirements.json",
+    );
+    expect(mockCompileRequirements).toHaveBeenCalledWith(
+      grantDefinition,
+      "1.2.0",
+    );
+  });
+
+  it("accepts a grant definition naming who may change requirements", async () => {
+    mockFetchConfigFile.mockResolvedValue({
+      ...grantDefinition,
+      requirements: { requiredRoles: { allOf: ["ROLE_REQS"] } },
+    });
+
+    await expect(
+      validate({ grant: "woodland/1.2.0/gas/gas.json" }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("rejects a grant definition with an unknown requirements setting", async () => {
+    mockFetchConfigFile.mockResolvedValue({
+      ...grantDefinition,
+      requirements: { requiredRoles: { allOf: [] }, editors: ["someone"] },
+    });
+
+    await expect(
+      validate({ grant: "woodland/1.2.0/gas/gas.json" }),
+    ).rejects.toThrow(/editors/);
+  });
+
   it("skips the definitions the manifest does not carry", async () => {
     await validate({ grant: "woodland/1.2.0/gas/gas.json" });
 
     expect(mockFetchConfigFile).toHaveBeenCalledTimes(1);
     expect(mockCheckAgreement).not.toHaveBeenCalled();
     expect(mockCompilePayment).not.toHaveBeenCalled();
+    expect(mockCompileRequirements).not.toHaveBeenCalled();
   });
 
   it("rejects a grant definition that cannot be built", async () => {

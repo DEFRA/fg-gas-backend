@@ -42,6 +42,7 @@ const overview = {
     },
   },
   applicationContext: {},
+  availableTabs: ["claims"],
   creationOptions: [],
   claimsRequiredRoles: null,
   access: "full",

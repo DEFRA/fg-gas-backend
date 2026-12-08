@@ -5,6 +5,7 @@ import { assertSupportedAgreementPageMode } from "./assert-supported-agreement-p
 import { resolveComponents } from "./resolve-components.js";
 import { resolvePageActions as bindPageActions } from "./resolve-page-actions.js";
 import { resolvePageHref } from "./resolve-page-href.js";
+import { wordAgreement } from "./word-requirements.js";
 
 const DOCUMENT_PAGE = "document";
 
@@ -156,6 +157,7 @@ const withPageSections = (includeSections, sections) =>
 
 const buildPageModel = async ({
   agreement,
+  wordedAgreement,
   agreementDefinition,
   includeSections = false,
   outputs,
@@ -167,7 +169,7 @@ const buildPageModel = async ({
   // content as "$.definition.templates.*" without the whole definition
   // entering the resolve context.
   const context = {
-    agreement,
+    agreement: wordedAgreement,
     definition: { templates: agreementDefinition.getTemplates() },
     outputs,
   };
@@ -201,14 +203,17 @@ const buildPageModel = async ({
   }
 };
 
+// Page processes and page content read the same agreement, its requirements
+// worded.
 const buildPageWithProcesses = async ({
   agreement,
   agreementDefinition,
   page,
   ...options
 }) => {
+  const wordedAgreement = await wordAgreement(agreement);
   const { outputs } = await agreementDefinition.runPageProcesses({
-    agreement,
+    agreement: wordedAgreement,
     page,
     execution: {
       correlationId: agreement.correlationId,
@@ -218,6 +223,7 @@ const buildPageWithProcesses = async ({
 
   return buildPageModel({
     agreement,
+    wordedAgreement,
     agreementDefinition,
     outputs,
     page,

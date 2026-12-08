@@ -76,8 +76,22 @@ const actionTransition = Joi.object({
   .unknown(true)
   .label("ActionTransition");
 
+// applicantVisible defaults to true and requirementsEditable to false. The
+// applicant never sees an agreement whose requirements can still change.
 const state = Joi.object({
   page: Joi.string().optional(),
+  applicantVisible: Joi.boolean()
+    .when("requirementsEditable", {
+      is: true,
+      then: Joi.valid(false).required().messages({
+        "any.only":
+          "{{#label}} must be false where requirementsEditable is true",
+        "any.required":
+          "{{#label}} must be false where requirementsEditable is true",
+      }),
+    })
+    .optional(),
+  requirementsEditable: Joi.boolean().optional(),
   processes,
   on: Joi.object().pattern(Joi.string(), actionTransition).optional(),
 }).label("State");
@@ -153,11 +167,13 @@ const templateComponent = Joi.object({
   dataRef: reference.optional(),
 });
 
+// contentRef splices in components already resolved, such as a requirement's.
 const containerComponent = Joi.object({
   component: Joi.string().required(),
   condition: reference.optional(),
-  content: nestedComponents.required(),
-});
+  content: nestedComponents,
+  contentRef: reference,
+}).xor("content", "contentRef");
 
 const tableComponent = Joi.object({
   component: Joi.string().required(),

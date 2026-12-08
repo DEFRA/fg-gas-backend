@@ -118,6 +118,7 @@ describe("getClaimsRoute", () => {
 
     getApplicationClaimsOverview.mockResolvedValue({
       claimsPage: { details: { banner } },
+      availableTabs: ["claims", "requirements"],
       applicationContext: {},
       creationOptions: [template],
       claimsRequiredRoles: null,
@@ -146,6 +147,7 @@ describe("getClaimsRoute", () => {
     });
     expect(result.result).toEqual({
       banner,
+      availableTabs: ["claims", "requirements"],
       availableEntitlements: [template],
       claimableEntitlements: [{ ...claimableEntitlement, canEdit: true }],
       claimsRequiredRoles: null,
@@ -157,6 +159,7 @@ describe("getClaimsRoute", () => {
   it("returns empty lists when nothing is available", async () => {
     getApplicationClaimsOverview.mockResolvedValue({
       claimsPage: { details: { banner } },
+      availableTabs: ["claims", "requirements"],
       applicationContext: {},
       creationOptions: [],
       claimsRequiredRoles: null,
@@ -174,6 +177,7 @@ describe("getClaimsRoute", () => {
     expect(result.statusCode).toEqual(200);
     expect(result.result).toEqual({
       banner,
+      availableTabs: ["claims", "requirements"],
       availableEntitlements: [],
       claimableEntitlements: [],
       claimsRequiredRoles: null,
@@ -185,6 +189,7 @@ describe("getClaimsRoute", () => {
   it("returns a submitted claim with its payment state", async () => {
     getApplicationClaimsOverview.mockResolvedValue({
       claimsPage: { details: { banner } },
+      availableTabs: ["claims", "requirements"],
       applicationContext: {},
       creationOptions: [],
       claimsRequiredRoles: null,
@@ -212,6 +217,7 @@ describe("getClaimsRoute", () => {
   it("answers a claim awaiting its Payment with an unscheduled payment state", async () => {
     getApplicationClaimsOverview.mockResolvedValue({
       claimsPage: { details: { banner } },
+      availableTabs: ["claims", "requirements"],
       applicationContext: {},
       creationOptions: [],
       claimsRequiredRoles: null,
@@ -246,6 +252,7 @@ describe("getClaimsRoute", () => {
     const overviewWith = (overrides) => {
       getApplicationClaimsOverview.mockResolvedValue({
         claimsPage: { details: { banner } },
+        availableTabs: ["claims", "requirements"],
         applicationContext: {},
         creationOptions: [],
         claimsRequiredRoles: CLAIMS_ROLES,

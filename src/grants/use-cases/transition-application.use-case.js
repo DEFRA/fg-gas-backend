@@ -15,7 +15,10 @@ import { applyAgreementTerminationUseCase } from "./apply-agreement-termination.
 import { cancelAgreementUseCase } from "./cancel-agreement.use-case.js";
 import { createAgreementCommandUseCase } from "./create-agreement-command.use-case.js";
 import { createStatusTransitionUpdateUseCase } from "./create-status-transition-update.use-case.js";
+import { reportAgreementNotReadyUseCase } from "./report-agreement-not-ready.use-case.js";
+import { offerAgreementUseCase } from "./offer-agreement.use-case.js";
 import { requestAgreementCancellationUseCase } from "./request-agreement-cancellation.use-case.js";
+import { requestAgreementOfferUseCase } from "./request-agreement-offer.use-case.js";
 import { requestAgreementTerminationUseCase } from "./request-agreement-termination.use-case.js";
 import { withdrawAgreementUseCase } from "./withdraw-agreement.use-case.js";
 import { withdrawApplicationUseCase } from "./withdraw-application.use-case.js";
@@ -32,17 +35,24 @@ const grantProcess = (handle, effects) => ({
 // whether it tells CW the application's status.
 const grantProcesses = {
   GENERATE_OFFER: grantProcess(createAgreementCommandUseCase),
+  // The same command, named for grants whose agreements start as drafts.
+  CREATE_DRAFT_AGREEMENT: grantProcess(createAgreementCommandUseCase),
   STORE_AGREEMENT_CASE: grantProcess(addAgreementUseCase, { tellsCw: true }),
   ACCEPT_AGREEMENT: grantProcess(acceptAgreementUseCase, { tellsCw: true }),
   CANCEL_AGREEMENT: grantProcess(cancelAgreementUseCase, { tellsCw: true }),
   REQUEST_APPLICATION_WITHDRAWAL: grantProcess(withdrawApplicationUseCase, {
     setsStatus: ApplicationStatus.Withdrawn,
     tellsCw: true,
-    onlyWhen: "no agreement is on offer",
+    onlyWhen: "no agreement is drafted or on offer",
   }),
   REQUEST_AGREEMENT_CANCELLATION: grantProcess(
     requestAgreementCancellationUseCase,
   ),
+  REQUEST_AGREEMENT_OFFER: grantProcess(requestAgreementOfferUseCase),
+  REPORT_AGREEMENT_NOT_READY: grantProcess(reportAgreementNotReadyUseCase, {
+    tellsCw: true,
+  }),
+  OFFER_AGREEMENT: grantProcess(offerAgreementUseCase, { tellsCw: true }),
   WITHDRAW_AGREEMENT: grantProcess(withdrawAgreementUseCase, {
     tellsCw: true,
   }),

@@ -1,5 +1,6 @@
 import Boom from "@hapi/boom";
 import { AgreementAction } from "./agreement-action.js";
+import { IncompleteAgreementRequirementsError } from "./incomplete-agreement-requirements.error.js";
 import { InvalidAgreementTransitionError } from "./invalid-agreement-transition.error.js";
 import { requirePersistedAgreementState } from "./require-persisted-agreement-state.js";
 
@@ -31,6 +32,31 @@ export class AgreementLifecycle {
 
   getInitialState() {
     return this.definition.create.target;
+  }
+
+  // A state hides its agreement from the applicant only when it says so.
+  isApplicantVisible(state) {
+    return this.definition.states[state]?.applicantVisible ?? true;
+  }
+
+  isRequirementsEditable(state) {
+    return this.definition.states[state]?.requirementsEditable ?? false;
+  }
+
+  // An agreement in a state the applicant sees has every included
+  // requirement complete, however it got there.
+  assertRequirementsCompleteIn(agreement, state) {
+    const incomplete = agreement.requirementList.filter(
+      (requirement) => requirement.isIncomplete,
+    );
+
+    if (this.isApplicantVisible(state) && incomplete.length > 0) {
+      throw new IncompleteAgreementRequirementsError({
+        agreementNumber: agreement.agreementNumber,
+        state,
+        incompleteIds: incomplete.map(({ id }) => id),
+      });
+    }
   }
 
   getAvailableActions(state) {

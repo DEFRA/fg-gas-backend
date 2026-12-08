@@ -152,6 +152,43 @@ describe("Application", () => {
     });
   });
 
+  describe("getActiveAgreement with drafts", () => {
+    it("treats a draft agreement as active", () => {
+      const draft = new Agreement({
+        agreementRef: "agreement-123",
+        latestStatus: AgreementStatus.Draft,
+        history: [],
+      });
+      const application = createTestApplication();
+      application.addAgreement(draft);
+
+      expect(application.getActiveAgreement()).toEqual(draft);
+    });
+  });
+
+  describe("getDraftAgreement", () => {
+    it("returns the draft agreement only", () => {
+      const offered = new Agreement({
+        agreementRef: "agreement-123",
+        latestStatus: AgreementStatus.Offered,
+        history: [],
+      });
+      const draft = new Agreement({
+        agreementRef: "agreement-567",
+        latestStatus: AgreementStatus.Draft,
+        history: [],
+      });
+      const application = createTestApplication();
+      application.addAgreement(offered);
+
+      expect(application.getDraftAgreement()).toBeUndefined();
+
+      application.addAgreement(draft);
+
+      expect(application.getDraftAgreement()).toEqual(draft);
+    });
+  });
+
   describe("getAcceptedAgreement", () => {
     it("should return undefined if application has no agreements", () => {
       const application = createTestApplication();
@@ -347,6 +384,34 @@ describe("Application", () => {
 
     expect(application.getAgreement("agreement-1").latestStatus).toBe(
       AgreementStatus.Cancelled,
+    );
+  });
+
+  it("offers a draft agreement on an application", () => {
+    const application = createTestApplication();
+    application.addAgreement(
+      Agreement.new({
+        agreementRef: "agreement-1",
+        date: "2021-02-01T13:00:00.000Z",
+        status: "draft",
+      }),
+    );
+
+    application.offerAgreement("agreement-1", "2021-02-03T15:00:00.000Z");
+
+    expect(application.getAgreement("agreement-1").latestStatus).toBe(
+      AgreementStatus.Offered,
+    );
+    expect(application.updatedAt).toBe("2021-02-01T13:00:00.000Z");
+  });
+
+  it("throws an error when offering a non-existent agreement", () => {
+    const application = createTestApplication();
+
+    expect(() =>
+      application.offerAgreement("non-existent-agreement", "2021-02-03"),
+    ).toThrowError(
+      'Agreement "non-existent-agreement" does not exist on application "application-1"',
     );
   });
 

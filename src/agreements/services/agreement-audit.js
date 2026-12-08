@@ -72,7 +72,10 @@ const failureDetails = (status, attempted) =>
 const idempotencyDetails = (idempotencyKey) =>
   idempotencyKey ? { idempotencyKey } : {};
 
-const errorDetails = (error) => (error ? { error: error.message } : {});
+const errorDetails = (error) => ({
+  ...(error ? { error: error.message } : {}),
+  ...(error?.incompleteIds ? { incompleteIds: error.incompleteIds } : {}),
+});
 
 const persistedAgreement = (status, current, attempted) =>
   status === auditStatus.FAILURE ? current : attempted;
