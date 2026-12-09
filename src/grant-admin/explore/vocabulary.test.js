@@ -1,15 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { GAS_EXPLORE_SOURCES } from "../../../test/helpers/explore-sources.js";
-import { SOURCES } from "./language/allowlist.js";
-import {
-  CW_SOURCES,
-  buildVocabulary,
-  publicVocabulary,
-  readsCaseworking,
-} from "./vocabulary.js";
+import { buildVocabulary, publicVocabulary } from "./vocabulary.js";
 
 const own = [
   {
+    namespace: "gas",
     name: "applications",
     label: "Applications",
     service: "GAS",
@@ -41,40 +35,43 @@ const knownPath = (path, extra = {}) => ({
   ...extra,
 });
 
-const cw = {
-  sources: [
-    {
-      name: "cases",
-      label: "Cases",
-      service: "CW",
-      size: "big",
-      noun: { one: "case", many: "cases" },
-      time: "createdAt",
-      star: ["caseRef"],
-      roots: ["caseRef", "payload"],
-      answersAt: "payload.answers",
-      paths: [
-        knownPath("caseRef", { type: "text", index: "ref" }),
-        knownPath("currentStatus", {
-          values: [{ value: "RECEIVED", label: "Received" }],
-        }),
-      ],
-    },
-    { name: "events", service: "CW", paths: [] },
-    { name: "applications", service: "GAS", paths: [] },
-  ],
-};
+const CW = { id: "cw", service: "CW" };
+
+const cwSources = [
+  {
+    name: "cases",
+    label: "Cases",
+    service: "CW",
+    size: "big",
+    noun: { one: "case", many: "cases" },
+    time: "createdAt",
+    star: ["caseRef"],
+    roots: ["caseRef", "payload"],
+    answersAt: "payload.answers",
+    paths: [
+      knownPath("caseRef", { type: "text", index: "ref" }),
+      knownPath("currentStatus"),
+    ],
+  },
+  { name: "applications", service: "GAS", paths: [] },
+];
+
+const answered = [{ owner: CW, sources: cwSources }];
 
 const pathsOf = (vocabulary, source) => [
   ...vocabulary.sources.get(source).paths.keys(),
 ];
 
 describe("buildVocabulary", () => {
-  it("holds GAS's sources and Caseworking's, each with its answer paths after its own", () => {
-    const vocabulary = buildVocabulary({ own, answers, cw });
+  it("holds GAS's sources and Caseworking's by qualified name, each with its answer paths after its own", () => {
+    const vocabulary = buildVocabulary({ own, answers, owners: answered });
 
-    expect([...vocabulary.sources.keys()]).toEqual(["applications", "cases"]);
-    expect(pathsOf(vocabulary, "applications")).toEqual([
+    expect([...vocabulary.sources.keys()]).toEqual([
+      "gas.applications",
+      "cw.cases",
+      "cw.applications",
+    ]);
+    expect(pathsOf(vocabulary, "gas.applications")).toEqual([
       "clientRef",
       "phases.answers.referenceNumber",
       "phases.answers.applicant.business.name",
@@ -83,21 +80,38 @@ describe("buildVocabulary", () => {
     ]);
     expect(
       vocabulary.sources
-        .get("applications")
+        .get("gas.applications")
         .paths.get("phases.answers.referenceNumber"),
     ).toMatchObject({ type: "text" });
     expect(
       vocabulary.sources
-        .get("applications")
+        .get("gas.applications")
         .paths.get("phases.answers.landParcels.areaHa"),
     ).toMatchObject({ type: "number", index: null });
-    expect(vocabulary.unavailable.size).toBe(0);
+    expect(vocabulary.names).toEqual([
+      "gas.applications",
+      "cw.cases",
+      "cw.applications",
+    ]);
+  });
+
+  it("names each source as its service knows it, and owns an owner's by the owner, whatever its definition says", () => {
+    const vocabulary = buildVocabulary({ own, answers, owners: answered });
+
+    expect(vocabulary.sources.get("gas.applications")).toMatchObject({
+      local: "applications",
+      service: "GAS",
+    });
+    expect(vocabulary.sources.get("cw.applications")).toMatchObject({
+      local: "applications",
+      service: "CW",
+    });
   });
 
   it("gives cases the grants' answer paths, as it gives applications", () => {
-    const vocabulary = buildVocabulary({ own, answers, cw });
+    const vocabulary = buildVocabulary({ own, answers, owners: answered });
 
-    expect(pathsOf(vocabulary, "cases")).toEqual([
+    expect(pathsOf(vocabulary, "cw.cases")).toEqual([
       "caseRef",
       "currentStatus",
       "payload.answers.applicant.business.name",
@@ -106,39 +120,25 @@ describe("buildVocabulary", () => {
       "payload.answers.agentDeclaration",
     ]);
   });
-
-  it("names Caseworking's sources unavailable, with why, when it didn't answer", () => {
-    const failure = new Error("Caseworking didn't answer");
-    const vocabulary = buildVocabulary({
-      own,
-      answers,
-      cw: null,
-      cwFailure: failure,
-    });
-
-    expect([...vocabulary.sources.keys()]).toEqual(["applications"]);
-    expect(vocabulary.unavailable.get("cases")).toBe(failure);
-    expect(vocabulary.unavailable.get("workflows")).toBe(failure);
-  });
 });
 
 describe("publicVocabulary", () => {
   it("lists every source", () => {
-    const built = buildVocabulary({ own, answers, cw });
+    const built = buildVocabulary({ own, answers, owners: answered });
 
     expect(
       publicVocabulary(built, new Map()).sources.map(({ name }) => name),
-    ).toEqual(["applications", "cases"]);
+    ).toEqual(["gas.applications", "cw.cases", "cw.applications"]);
   });
 
   it("tells the editor each path, its type and whether it is indexed", () => {
     const vocabulary = publicVocabulary(
-      buildVocabulary({ own, answers, cw }),
+      buildVocabulary({ own, answers, owners: answered }),
       new Map(),
     );
 
     expect(vocabulary.sources[0]).toEqual({
-      name: "applications",
+      name: "gas.applications",
       label: "Applications",
       time: "createdAt",
       paths: [
@@ -163,13 +163,19 @@ describe("publicVocabulary", () => {
     });
   });
 
-  it("gives closed paths their known values, GAS's as loaded and Caseworking's as described", () => {
+  it("gives closed paths their known values as loaded, GAS's and Caseworking's alike", () => {
     const vocabulary = publicVocabulary(
-      buildVocabulary({ own, answers, cw }),
+      buildVocabulary({ own, answers, owners: answered }),
       new Map([
         [
-          "applications",
+          "gas.applications",
           new Map([["clientRef", [{ value: "a", label: "A" }]]]),
+        ],
+        [
+          "cw.cases",
+          new Map([
+            ["currentStatus", [{ value: "RECEIVED", label: "RECEIVED" }]],
+          ]),
         ],
       ]),
     );
@@ -179,41 +185,24 @@ describe("publicVocabulary", () => {
     ]);
     expect(vocabulary.sources[0].paths[1]).not.toHaveProperty("values");
     expect(vocabulary.sources[1].paths[1].values).toEqual([
-      { value: "RECEIVED", label: "Received" },
+      { value: "RECEIVED", label: "RECEIVED" },
     ]);
   });
 
-  it("lists the sources in the order a query names them", () => {
+  it("lists the sources in the vocabulary's order", () => {
     const vocabulary = publicVocabulary(
-      buildVocabulary({ own, answers, cw }),
+      buildVocabulary({
+        own,
+        answers,
+        owners: [{ owner: CW, sources: [...cwSources].reverse() }],
+      }),
       new Map(),
     );
-    const names = vocabulary.sources.map(({ name }) => name);
 
-    expect(names).toEqual(
-      [...names].sort((a, b) => SOURCES.indexOf(a) - SOURCES.indexOf(b)),
-    );
-  });
-});
-
-describe("readsCaseworking", () => {
-  it.each([
-    ["db.cases.find()", true],
-    ["// first\ndb.workflows.find()", true],
-    ["db.events.find({ service: 'GAS' })", true],
-    ["db.applications.find()", false],
-    ["db.payments", false],
-    ["cases.find()", false],
-    ["", false],
-  ])("%s: %s", (text, reads) => {
-    expect(readsCaseworking(text)).toBe(reads);
-  });
-});
-
-describe("the sources a query may name", () => {
-  it("are GAS's own and Caseworking's, each once", () => {
-    expect([...SOURCES].sort()).toEqual(
-      [...GAS_EXPLORE_SOURCES.map(({ name }) => name), ...CW_SOURCES].sort(),
-    );
+    expect(vocabulary.sources.map(({ name }) => name)).toEqual([
+      "gas.applications",
+      "cw.applications",
+      "cw.cases",
+    ]);
   });
 });

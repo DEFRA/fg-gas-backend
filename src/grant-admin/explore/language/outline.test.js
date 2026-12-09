@@ -1,72 +1,106 @@
 import { describe, expect, it } from "vitest";
-import { SOURCES } from "./allowlist.js";
 import { lex } from "./lex.js";
 import { outlineProblem } from "./outline.js";
+
+const SOURCES = [
+  "gas.applications",
+  "gas.grants",
+  "gas.events",
+  "gas.agreements",
+  "gas.payments",
+  "cw.cases",
+  "cw.workflows",
+];
 
 const problemOf = (text) => outlineProblem(text, lex(text), SOURCES);
 
 describe("outlineProblem", () => {
   it.each([
-    ["db.applications.find({ # })", "“#” isn’t part of a query", "#"],
+    ["db.gas.applications.find({ # })", "“#” isn’t part of a query", "#"],
     [
-      "db.applications.find({ business: 'hill })",
+      "db.gas.applications.find({ business: 'hill })",
       "This text isn’t closed: add '",
       "'hill })",
     ],
     [
-      'db.applications.find({ business: "hill })',
+      'db.gas.applications.find({ business: "hill })',
       'This text isn’t closed: add "',
       '"hill })',
     ],
     [
-      "db.applications.find({ business: /hill })",
+      "db.gas.applications.find({ business: /hill })",
       "This pattern isn’t closed: add /",
       "/hill })",
     ],
-    ["db.applications.find({ a: 1 }))", "This ) closes nothing", "))"],
-    ["db.applications.find({ a: [1 })", "This } closes nothing", "}"],
-    ["db.applications.find({ a: 1 ", "This { isn’t closed: add }", "{ a"],
-    ["db.applications.find({ a: 1 }", "This ( isn’t closed: add )", "({"],
-    ["db.applications.find({ a: { b: 1 })", "This ) closes nothing", ")"],
+    ["db.gas.applications.find({ a: 1 }))", "This ) closes nothing", "))"],
+    ["db.gas.applications.find({ a: [1 })", "This } closes nothing", "}"],
+    ["db.gas.applications.find({ a: 1 ", "This { isn’t closed: add }", "{ a"],
+    ["db.gas.applications.find({ a: 1 }", "This ( isn’t closed: add )", "({"],
+    ["db.gas.applications.find({ a: { b: 1 })", "This ) closes nothing", ")"],
     [
       "applications.find()",
-      "Start with db. and what to look in: db.applications.find({ … })",
+      "Start with db. and what to look in: db.gas.applications.find({ … })",
       "applications",
     ],
     ["db applications.find()", "Add . after db", "applications"],
     [
       "'db'.applications.find()",
-      "Start with db. and what to look in: db.applications.find({ … })",
+      "Start with db. and what to look in: db.gas.applications.find({ … })",
       "'db'",
     ],
     [
       "/db/.applications.find()",
-      "Start with db. and what to look in: db.applications.find({ … })",
+      "Start with db. and what to look in: db.gas.applications.find({ … })",
       "/db/",
     ],
     [
       "db.users.find()",
-      "db.applications, cases, grants, workflows, events, agreements or payments",
+      "db.gas.applications, gas.grants, gas.events, gas.agreements, gas.payments, cw.cases or cw.workflows",
       "users",
     ],
     [
-      "db.cases.findOne({})",
+      "db.applications.find()",
+      "db.gas.applications, gas.grants, gas.events, gas.agreements, gas.payments, cw.cases or cw.workflows",
+      "applications",
+    ],
+    [
+      "db.gas.cases.find()",
+      "db.gas.applications, gas.grants, gas.events, gas.agreements, gas.payments, cw.cases or cw.workflows",
+      "cases",
+    ],
+    [
+      "db.gas.find()",
+      "db.gas.applications, gas.grants, gas.events, gas.agreements, gas.payments, cw.cases or cw.workflows",
+      "find",
+    ],
+    [
+      "db.gas applications.find()",
+      "db.gas.applications, gas.grants, gas.events, gas.agreements, gas.payments, cw.cases or cw.workflows",
+      "applications",
+    ],
+    [
+      "db.gas.'applications'.find()",
+      "db.gas.applications, gas.grants, gas.events, gas.agreements, gas.payments, cw.cases or cw.workflows",
+      "'applications'",
+    ],
+    [
+      "db.cw.cases.findOne({})",
       "A method goes here: find, aggregate, countDocuments or distinct",
       "findOne",
     ],
-    ["db.cases.find({}).skip(5)", "Then .sort({ … }) or .limit(…)", "skip"],
+    ["db.cw.cases.find({}).skip(5)", "Then .sort({ … }) or .limit(…)", "skip"],
     [
-      "db.cases.constructor()",
+      "db.cw.cases.constructor()",
       "A method goes here: find, aggregate, countDocuments or distinct",
       "constructor",
     ],
     [
-      "db.applications.find({ area: { $where: 1 } })",
+      "db.gas.applications.find({ area: { $where: 1 } })",
       "$where isn’t one of the operators you can use",
       "$where",
     ],
     [
-      "db.events.aggregate([{ $lookup: {} }])",
+      "db.gas.events.aggregate([{ $lookup: {} }])",
       "$lookup isn’t one of the operators you can use",
       "$lookup",
     ],
@@ -78,11 +112,23 @@ describe("outlineProblem", () => {
   });
 
   it("points past the end when something is missing", () => {
-    expect(problemOf("db.cases")).toEqual({
+    expect(problemOf("db.cw.cases")).toEqual({
       message:
         "Add a method: .find(…), .aggregate(…), .countDocuments(…) or .distinct(…)",
-      at: 8,
-      end: 9,
+      at: 11,
+      end: 12,
+    });
+    expect(problemOf("db.cw")).toEqual({
+      message:
+        "db.gas.applications, gas.grants, gas.events, gas.agreements, gas.payments, cw.cases or cw.workflows",
+      at: 5,
+      end: 6,
+    });
+    expect(problemOf("db.cw.")).toEqual({
+      message:
+        "db.gas.applications, gas.grants, gas.events, gas.agreements, gas.payments, cw.cases or cw.workflows",
+      at: 6,
+      end: 7,
     });
     expect(problemOf("db")).toEqual({
       message: "Add . after db",
@@ -95,26 +141,40 @@ describe("outlineProblem", () => {
   it("asks for a query when there is none, comments aside", () => {
     expect(problemOf(" // nothing")).toMatchObject({
       message:
-        "Start with db. and what to look in: db.applications.find({ … })",
+        "Start with db. and what to look in: db.gas.applications.find({ … })",
     });
   });
 
   it("lists the sources it is given, in their order", () => {
     expect(
-      outlineProblem("db.x.find()", lex("db.x.find()"), ["cases", "events"]),
-    ).toMatchObject({ message: "db.cases or events" });
+      outlineProblem("db.x.find()", lex("db.x.find()"), [
+        "cw.cases",
+        "gas.events",
+      ]),
+    ).toMatchObject({ message: "db.cw.cases or gas.events" });
+  });
+
+  it("names a source only by its whole name", () => {
+    expect(
+      outlineProblem("db.cw.events.find()", lex("db.cw.events.find()"), [
+        "cw.cases",
+        "gas.events",
+      ]),
+    ).toMatchObject({ message: "db.cw.cases or gas.events", at: 6 });
   });
 
   it("accepts $options, which the editor doesn't know yet", () => {
     expect(
-      problemOf("db.applications.find({ b: { $regex: 'h', $options: 'i' } })"),
+      problemOf(
+        "db.gas.applications.find({ b: { $regex: 'h', $options: 'i' } })",
+      ),
     ).toBeNull();
   });
 
   it("finds nothing wrong with a well-formed query", () => {
     expect(
       problemOf(
-        "db.cases.find({ status: 'In review' }, { ref: 1 }).sort({ created: -1 }).limit(5);",
+        "db.cw.cases.find({ status: 'In review' }, { ref: 1 }).sort({ created: -1 }).limit(5);",
       ),
     ).toBeNull();
   });

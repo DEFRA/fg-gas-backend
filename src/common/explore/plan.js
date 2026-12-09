@@ -2,6 +2,7 @@ import { widthsOf } from "../buckets/engine.js";
 import { BOUNDED, EXACT, REFS, choosePlan } from "../buckets/plan.js";
 import { toRef } from "../buckets/refs.js";
 import { describePaths } from "./describe.js";
+import { storeOf } from "./store.js";
 import { compileWhere, isDayText, plainValue } from "./evaluate.js";
 import {
   TOO_MANY_COMBINATIONS,
@@ -334,8 +335,14 @@ const idPlanned = (plan, { source, query, readerOf, tests, ids }) => {
 // One box's reads: the top-level AND's index tests go to the bucket engine,
 // whose plan decides whether the read is exact; every other test is a
 // residual the evaluator applies to each record read. `why` says why a read
-// isn't exact. With id tests it is an id read instead (idPlanned).
-export const planBox = (source, box, query, readerOf) => {
+// isn't exact. With id tests it is an id read instead (idPlanned). `store`
+// is where its records are read: its source's.
+export const planBox = (source, box, query, pathReaderOf) => ({
+  ...plannedBox(source, box, query, pathReaderOf),
+  store: storeOf(source),
+});
+
+const plannedBox = (source, box, query, readerOf) => {
   const bucket = rawEquality(box.bucket);
   const plan = planOf(bucket, box);
   const paths = describePaths(source, box.bucket);

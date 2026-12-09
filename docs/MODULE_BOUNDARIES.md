@@ -396,7 +396,7 @@ and inbox, the box picked as the Queue. A group is registered with
 GAS's events module declares Caseworking's group too: the queue values must be
 the box codes event URLs and Explore already use, which the members' own
 labels don't carry, and the events module owns that vocabulary for both
-services (`event-boxes.js`), as Explore's federation does. Caseworking's
+services (`event-boxes.js`), as Explore's events source does. Caseworking's
 members are still its own buckets, read from its catalogue. The members stay
 registered, so Explore, timelines and the Overview read them by id.
 
@@ -416,23 +416,85 @@ holds each member's position.
 Explore is one of the BFF's read capabilities. `grant-admin/explore/` holds its
 language (`language/`), its checks, the answer it shapes and the windows it
 reads in turn (`windows.js`, for a CSV and for `windows: N`). Its reading
-engine is `src/common/explore/`, the same code in `fg-cw-backend`, with the
-`src/common/buckets/` files it imports: `SHARED.sha256` pins each, and the
-service's own read timeout comes from `common/read-timeout.js`. `grant-admin` serves it through `POST /grant-admin/explore/query`
-and `GET /grant-admin/explore/vocabulary`, and adds what only GAS has:
-Caseworking's part, the rooms, the audit and the HTTP answer. The answer paths
-it suggests come from the grants' question schemas, read through
-`config-version.service.js`.
+engine is `src/common/explore/`, GAS's alone, and the service's own read
+timeout comes from `common/read-timeout.js`. `grant-admin` serves it through
+`POST /grant-admin/explore/query` and `GET /grant-admin/explore/vocabulary`,
+and adds what only GAS has: the owners' sources, the rooms, the audit and
+the HTTP answer. The answer paths it suggests come from the grants' question
+schemas, read through `config-version.service.js`.
+
+A query names its source `db.<namespace>.<name>`: `gas` for GAS's own
+sources and an owner's id for that owner's. Each source has one owner,
+and a query reads in that service alone: `gas.events` is GAS's outbox and
+inbox, `cw.events` Caseworking's, its own source. GAS runs the engine for
+every source, its own and an owner's alike; the engine reads through each
+source's store (`common/explore/store.js`, which also words how a read
+fails), which for GAS's own sources is the read-only view of its database and
+for an owner's is `grant-admin/explore/remote-store.js`. A source with no
+store is never read. GAS never reads an owner's
+database: each read the engine plans of an owner's source is one request
+to the owner's `POST /actuators/explore/query`, whose answer streams the
+records as BSON frames, and the owner checks each against its operator
+allowlist and its allow list of collections and index keys. The contract is
+`docs/explore-query-contract.md`; GAS's side is `docs/explore-owners.md`.
+
+An owner is a service GAS fronts that answers those reads.
+`grant-admin/use-cases/explore-owners.js` lists them, in code so a missing
+setting can't open one up: each with its `id` (the namespace), its `service`
+code (what its refusals, its room and its boxes carry), its `label`, its
+`sources`, and its client's call for one read, the operator's headers it audits a
+read under, and a failure for its hop. Caseworking (`cw`) is the only one.
+An owner's sources are GAS's own definitions, checked-in data in
+`grant-admin/explore/owners/` (Caseworking's in `cw.sources.js`), never
+asked of the owner: `grant-admin/explore/descriptors.js` holds the rules a
+definition meets and turns each into a source GAS's engine reads, named in
+the owner's namespace (`cw.cases`, its boxes `cw.outbox`) and owned by
+that owner. `grant-admin/explore/owners/owners.test.js` checks every
+definition and pins the index keys each collection is hinted by, which the
+owner's allow list must hold; nothing is checked at start-up. The
+vocabulary lists an owner's sources whether or not it answers: a query of
+one finds out. A `stored` fact's known values are read by GAS itself, a
+distinct-values `$group` through the owner's query endpoint
+(`grant-admin/explore/owner-values.js`), for the operator the vocabulary
+is read for; a failure loses only those suggestions.
+
+A query sends at most four reads at once to an owner, under one query id
+(`x-explore-query-id`, also in GAS's own audit of the query), with
+`x-explore-protocol: 1` and the time it has left; a read refused as busy is
+the owner's `FULL`, and a read cut at the owner's byte cap ends a
+window there or refuses a read that must see every record as too big.
+Previews arrive cut by the owner, as `common/explore/start-envelope.js`
+describes them.
+
+Only pinned files are shared with fg-cw-backend; everything else under
+`src/common/buckets/` and `src/common/raw-bson/` is GAS's alone. The bucket
+list pages still run in both services on seven `src/common/buckets/` files
+(`bucket.js`, `cursor.js`, `engine.js`, `error-key.js`, `plan.js`, `refs.js`
+and `refusal.js`): `src/common/buckets/SHARED.sha256` pins them,
+`npm run shared:hash` writes it, and fg-cw-backend keeps the same file.
+Caseworking cuts the previews it answers with as GAS cuts its own, so
+`src/common/raw-bson/` (`bson-bytes.js` and `document-start.js`, with their
+tests) is shared too: `src/common/raw-bson/SHARED.sha256` pins it, and
+fg-cw-backend keeps the same files at the same paths. A test checks that each pinned
+file imports only pinned files, besides each service's own logger, database
+client and read timeout.
+
+To add an owner: give it a client in `grant-admin/repositories/` (its URL
+and credential from config, as Caseworking's `cwBackend`), with a query call
+and a failure for its hop, add its entry to `explore-owners.js`, and define
+its sources in `grant-admin/explore/owners/`. It implements the owner side
+of `docs/explore-query-contract.md` (its section 7 is the checklist), its
+allow list agreeing with the index keys `owners/owners.test.js` pins.
 
 Three parts of the engine are read outside Explore.
 `common/explore/stored-document.js` reads a record as stored, its own bytes
 and its stored size, through the same read-only view;
-`common/explore/bson-bytes.js` checks a token's row and a Raw tab's bytes;
+`common/raw-bson/bson-bytes.js` checks a token's row and a Raw tab's bytes;
 and `common/explore/query-schema.js`'s one-document allowance bounds a Raw
 tab's values. `grants`' application repository reads an application's Raw tab
 with the stored-document reader, and `auth`'s access-token repository each
 token's row, its hash masked by Mongo. `auth/models/masked-hash.js` checks a
-row's bytes with `common/explore/bson-bytes.js`, so no whole hash leaves GAS;
+row's bytes with `common/raw-bson/bson-bytes.js`, so no whole hash leaves GAS;
 the mask and that check stay `auth`'s. `grant-admin/services/raw-section.js`
 decides when a Raw tab's document, an application's or a case's, is too
 large to show.
@@ -440,12 +502,12 @@ large to show.
 An answer's cell holds its whole value: an object inline as text, every
 field of it. With `starts`, each record row of a page also carries its
 record's start, the first of its stored bytes cut by
-`common/explore/document-start.js` as the record is read; with `documents`
+`common/raw-bson/document-start.js` as the record is read; with `documents`
 (Show it and Download JSON), its document as stored, mongod's own BSON. Rows
 carry only their records' `_id`, unwind positions and size; once the parts
 are merged, `grant-admin/explore/documents.js` fetches the shown rows' starts
 or documents in their order through `common/explore/document-fetch.js`
-(Caseworking's in one `documents` call a round). A page ends at the first row
+(each owner's in one `documents` call a round). A page ends at the first row
 whose start wasn't read in time, Keep looking going on from it. Download JSON
 streams every document as NDJSON (`stream.js`, written by `services/ndjson.js`). The `EXPLORE_QUERY`
 audit records that the operator queried a source, the outcome, the rows
@@ -455,16 +517,20 @@ asked or shown.
 A source is one collection a query may read, every well-formed path of it:
 the paths it suggests, each with its stored type, and how each is read
 through an index (`_id` through the `_id` index, by ObjectId). Like a bucket,
-it is declared in the module that owns the collection and registered with
-`registerExploreSource` when that module's plugin starts:
+it is declared in the module that owns the collection, with its namespace,
+and registered with `registerExploreSource` when that module's plugin starts:
 
-| Source         | Declared in                               | Registered by         |
-| -------------- | ----------------------------------------- | --------------------- |
-| `applications` | `grants/explore/applications.source.js`   | `grants/index.js`     |
-| `grants`       | `grants/explore/grants.source.js`         | `grants/index.js`     |
-| `agreements`   | `agreements/explore/agreements.source.js` | `agreements/index.js` |
-| `payments`     | `payments/explore/payments.source.js`     | `payments/index.js`   |
-| `events`       | `events/explore/events.source.js`         | `events/index.js`     |
+| Source             | Declared in                               | Registered by         |
+| ------------------ | ----------------------------------------- | --------------------- |
+| `gas.applications` | `grants/explore/applications.source.js`   | `grants/index.js`     |
+| `gas.grants`       | `grants/explore/grants.source.js`         | `grants/index.js`     |
+| `gas.events`       | `events/explore/events.source.js`         | `events/index.js`     |
+| `gas.agreements`   | `agreements/explore/agreements.source.js` | `agreements/index.js` |
+| `gas.payments`     | `payments/explore/payments.source.js`     | `payments/index.js`   |
+
+The vocabulary lists them in this order (`grant-admin/explore/sources.js`),
+then each owner's, in the owners' order and each in the order GAS
+defines them.
 
 A source names its collection by its own module's constant, so a renamed
 collection is renamed for Explore too. A payment's agreement is attached by

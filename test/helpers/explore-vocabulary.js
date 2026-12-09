@@ -9,24 +9,52 @@ const known = (path, type, extra = {}) => ({
   ...extra,
 });
 
-const source = (name, size, { paths, star, time, ...rest }) => ({
-  name,
-  label: name,
-  service: "GAS",
-  size,
-  noun: { one: name.slice(0, -1), many: name },
-  star,
-  time,
-  answersAt: null,
-  paths: new Map(paths.map((entry) => [entry.path, entry])),
-  ...rest,
-});
+const SERVICES = { gas: "GAS", cw: "CW" };
+
+// A source by its qualified name: `local` is the one its service knows.
+// The paths both services' events suggest.
+const eventPaths = () => [
+  known("_id", "objectId", { index: "id" }),
+  known("eventType", "text", { index: "fact", closed: true }),
+  known("status", "text", { index: "fact", closed: true }),
+  known("service", "text", { index: "box", closed: true }),
+  known("box", "text", { index: "box", closed: true }),
+  known("refs", "text", { index: "refs", scans: 1 }),
+  known("publicationDate", "date", { index: "time", stored: "date" }),
+  known("lastError.message", "text"),
+  known("errorKey", "text"),
+];
+
+const events = (name) =>
+  source(name, "big", {
+    time: "publicationDate",
+    star: ["publicationDate", "eventType", "status"],
+    paths: eventPaths(),
+  });
+
+const source = (name, size, { paths, star, time, ...rest }) => {
+  const [namespace, local] = name.split(".");
+
+  return {
+    name,
+    local,
+    label: local,
+    service: SERVICES[namespace],
+    size,
+    noun: { one: local.slice(0, -1), many: local },
+    star,
+    time,
+    answersAt: null,
+    paths: new Map(paths.map((entry) => [entry.path, entry])),
+    ...rest,
+  };
+};
 
 export const exploreVocabulary = () => ({
   sources: new Map([
     [
-      "applications",
-      source("applications", "big", {
+      "gas.applications",
+      source("gas.applications", "big", {
         answersAt: "phases.answers",
         time: "createdAt",
         star: ["clientRef", "code", "currentStatus", "createdAt"],
@@ -50,8 +78,8 @@ export const exploreVocabulary = () => ({
       }),
     ],
     [
-      "cases",
-      source("cases", "big", {
+      "cw.cases",
+      source("cw.cases", "big", {
         answersAt: "payload.answers",
         time: "createdAt",
         star: ["caseRef", "workflowCode", "currentStatus", "createdAt"],
@@ -65,27 +93,10 @@ export const exploreVocabulary = () => ({
         ],
       }),
     ],
+    ["gas.events", events("gas.events")],
     [
-      "events",
-      source("events", "big", {
-        time: "publicationDate",
-        star: ["publicationDate", "eventType", "status"],
-        paths: [
-          known("_id", "objectId", { index: "id" }),
-          known("eventType", "text", { index: "fact", closed: true }),
-          known("status", "text", { index: "fact", closed: true }),
-          known("service", "text", { index: "box", closed: true }),
-          known("box", "text", { index: "box", closed: true }),
-          known("refs", "text", { index: "refs", scans: 1 }),
-          known("publicationDate", "date", { index: "time", stored: "date" }),
-          known("lastError.message", "text"),
-          known("errorKey", "text"),
-        ],
-      }),
-    ],
-    [
-      "agreements",
-      source("agreements", "small", {
+      "gas.agreements",
+      source("gas.agreements", "small", {
         time: "createdAt",
         star: ["agreementNumber", "state", "totalAmountPence"],
         paths: [
@@ -97,8 +108,8 @@ export const exploreVocabulary = () => ({
       }),
     ],
     [
-      "payments",
-      source("payments", "small", {
+      "gas.payments",
+      source("gas.payments", "small", {
         time: "createdAt",
         star: ["sbi", "payments.status", "totalAmountPence"],
         paths: [
@@ -108,9 +119,14 @@ export const exploreVocabulary = () => ({
         ],
       }),
     ],
+    ["cw.events", events("cw.events")],
   ]),
-  unavailable: new Map([
-    ["grants", new Error("not in this vocabulary")],
-    ["workflows", new Error("not in this vocabulary")],
-  ]),
+  names: [
+    "gas.applications",
+    "gas.events",
+    "gas.agreements",
+    "gas.payments",
+    "cw.cases",
+    "cw.events",
+  ],
 });

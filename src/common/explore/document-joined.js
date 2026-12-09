@@ -1,5 +1,5 @@
 import { BSON } from "mongodb";
-import { elementsOf, valueKeyOf } from "./bson-bytes.js";
+import { elementsOf, valueKeyOf } from "../raw-bson/bson-bytes.js";
 import {
   TEST,
   UNPARSED,
@@ -12,9 +12,9 @@ import {
 import { pathsOfQuery, projectionOf, readPathsOf } from "./fields.js";
 import { step } from "./meter.js";
 import { testsOf } from "./query-schema.js";
-import { readCollection } from "./read-only.js";
+import { storeOf } from "./store.js";
 import { refusalOf } from "./refusal.js";
-import { readFailed } from "./run-box.js";
+import { FULL_CAP, readFailed } from "./run-box.js";
 import { joinKey, valueAt } from "./run-full.js";
 
 // ── What a fetch needs beside the document ──
@@ -85,11 +85,15 @@ const idKeyOfRaw = (buf) =>
     elementsOf(buf).find(({ name }) => name === "_id"),
   );
 
-const rawFind = (attach, filter, projection, { meter, reserve }) =>
-  readCollection(attach.collection).find(filter, {
-    ...joinedOptions(meter, reserve),
-    projection,
-  });
+// An attached collection holds at most FULL_CAP records a source reads.
+const rawFind = (attach, read, { source, meter, reserve }) =>
+  storeOf(source)
+    .collection(attach.collection)
+    .find(read.filter, {
+      ...joinedOptions(meter, reserve),
+      projection: read.projection,
+      limit: read.limit,
+    });
 
 // mongod's errors as a read's, the fetch's own refusals as they are.
 const joinedFailed = (error) => {
@@ -109,7 +113,15 @@ export const joinedTestsOf = async (attach, wanted, shape, ctx) => {
   for (const chunk of chunksOf([...wanted.values()])) {
     checkReserve(meter, ctx.reserve);
     await closing(
-      rawFind(attach, { $or: chunk }, shape.tests, ctx),
+      rawFind(
+        attach,
+        {
+          filter: { $or: chunk },
+          projection: shape.tests,
+          limit: FULL_CAP + 1,
+        },
+        ctx,
+      ),
       async (buf) => {
         await step(meter, costOf(buf.length), ctx.free === true);
 
@@ -174,7 +186,15 @@ export const fetchJoined = async (attach, ctx) => {
 
   for (const chunk of chunksOf(ids)) {
     await closing(
-      rawFind(attach, { _id: { $in: chunk } }, shape.projection, ctx),
+      rawFind(
+        attach,
+        {
+          filter: { _id: { $in: chunk } },
+          projection: shape.projection,
+          limit: chunk.length,
+        },
+        ctx,
+      ),
       async (raw) => {
         await step(meter, costOf(raw.length));
 

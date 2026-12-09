@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { readStoredValues } from "../buckets/engine.js";
-import { READS } from "./read-only.js";
 import { describeSource, knownValuesOf } from "./describe.js";
 import { testSource } from "./test-source.js";
 
@@ -77,7 +76,9 @@ describe("knownValuesOf", () => {
   it("gives each closed path its declared or stored values, open paths none", async () => {
     readStoredValues.mockResolvedValue(["g1", 2]);
 
-    const values = await knownValuesOf(testSource());
+    const read = { aggregate: vi.fn() };
+    const store = { collection: vi.fn(() => read) };
+    const values = await knownValuesOf({ ...testSource(), store });
 
     expect(values.get("status")[0]).toEqual({
       value: expect.any(String),
@@ -95,7 +96,8 @@ describe("knownValuesOf", () => {
       1000,
       expect.anything(),
     );
-    expect(Object.keys(readStoredValues.mock.calls[0][3])).toEqual(READS);
+    expect(readStoredValues.mock.calls[0][3]).toBe(read);
+    expect(store.collection).toHaveBeenCalledWith("outbox");
   });
 
   it("keeps stored values in the order the index holds them", async () => {

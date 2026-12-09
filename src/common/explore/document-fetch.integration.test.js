@@ -29,7 +29,7 @@ import {
   spyCollections,
 } from "../../../test/helpers/explore-read-only.js";
 import { ledBucket } from "../buckets/test-bucket.js";
-import { outbox } from "./test-source.js";
+import { outbox, testStore, useTestStore } from "./test-source.js";
 
 vi.mock("../logger.js");
 
@@ -144,6 +144,7 @@ const sourceOf = (collection, extra = {}) => ({
   label: collection,
   service: "GAS",
   size: "small",
+  store: testStore,
   collection,
   time: "createdAt",
   noun: { one: "record", many: "records" },
@@ -220,8 +221,9 @@ beforeAll(async () => {
   ({ mongoClient, db } = await import("../mongo-client.js"));
   ({ fetchDocuments, fetchPart, START_RESERVE_MS } =
     await import("./document-fetch.js"));
-  ({ startOf, START_BYTES } = await import("./document-start.js"));
-  ({ valuesOf } = await import("./bson-bytes.js"));
+  useTestStore((await import("./store.js")).localStore);
+  ({ startOf, START_BYTES } = await import("../raw-bson/document-start.js"));
+  ({ valuesOf } = await import("../raw-bson/bson-bytes.js"));
   ({ meterFor } = await import("./meter.js"));
   ({ bsonTypeName } = await import("./evaluate.js"));
   ({ logger } = await import("../logger.js"));
@@ -1111,6 +1113,7 @@ describe("fetchDocuments on mongod", () => {
       label: "Events",
       service: "Test",
       size: "big",
+      store: testStore,
       noun: { one: "event", many: "events" },
       time: "publicationDate",
       star: [],

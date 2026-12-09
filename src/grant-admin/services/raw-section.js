@@ -1,5 +1,5 @@
 import Boom from "@hapi/boom";
-import { isBsonDocument, valuesOf } from "../../common/explore/bson-bytes.js";
+import { isBsonDocument, valuesOf } from "../../common/raw-bson/bson-bytes.js";
 import { ONE_DOCUMENT_ALLOWANCE } from "../../common/explore/query-schema.js";
 import { RAW_CAP_BYTES } from "../../common/explore/stored-document.js";
 

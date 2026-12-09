@@ -6,6 +6,7 @@ import {
   loadExploreVocabulary,
 } from "./load-explore-vocabulary.js";
 
+// `failed` when an owner's known values weren't read: kept a short while.
 const build = async () => {
   const [loaded, values] = await Promise.all([
     loadExploreVocabulary(),
@@ -13,13 +14,15 @@ const build = async () => {
   ]);
 
   return {
-    vocabulary: publicVocabulary(loaded, values),
-    failed: loaded.unavailable.size > 0,
+    vocabulary: publicVocabulary(loaded, values.bySource),
+    failed: values.failed,
   };
 };
 
 // The sources and paths a query may name, closed paths with their known
-// values, for the editor. A source whose service didn't answer is left out.
+// values, for the editor, each by its qualified name. An owner's stored
+// values are read under GAS's service actor; without them its paths suggest
+// none.
 export const exploreVocabularyUseCase = async () => {
   const vocabulary = await keptVocabulary(build);
 

@@ -1,4 +1,4 @@
-import { copyOf, elementsOf } from "./bson-bytes.js";
+import { copyOf, elementsOf } from "../raw-bson/bson-bytes.js";
 import { readCollection } from "./read-only.js";
 
 // Records read as stored, for a page that shows one whole: each as mongod's

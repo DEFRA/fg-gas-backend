@@ -6,8 +6,9 @@ import {
 } from "./event-fields.js";
 
 export const eventsSource = {
+  namespace: "gas",
   name: "events",
-  label: "Events, in both services",
+  label: "Events, in GAS",
   service: "GAS",
   size: "big",
   requires: null,

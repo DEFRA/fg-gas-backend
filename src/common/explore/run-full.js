@@ -12,7 +12,7 @@ import { FULL_READ } from "./plan.js";
 import { compareRows } from "./merge.js";
 import { eachStep, timeLeftOf } from "./meter.js";
 import { testsOf } from "./query-schema.js";
-import { readCollection } from "./read-only.js";
+import { isReadCut, storeOf } from "./store.js";
 import { refuseQuery } from "./refusal.js";
 import { grouper, rowMaker, unwinder } from "./rows.js";
 import {
@@ -73,24 +73,43 @@ const isKey = (value) =>
 
 const keyValueAt = (doc, path) => promotedOf(valueAt(doc, path) ?? null);
 
+// The most keys one read of attached records names, so no read's filter grows
+// with the records it joins (docs/explore-owners.md, read 10).
+export const KEYS_PER_READ = 1000;
+
+const chunked = (keys) =>
+  Array.from({ length: Math.ceil(keys.length / KEYS_PER_READ) }, (_, n) =>
+    keys.slice(n * KEYS_PER_READ, (n + 1) * KEYS_PER_READ),
+  );
+
 // Joined on one path holding text or numbers, only the records the local
-// ones name are read; otherwise every one.
-const attachedFilter = (attach, docs) => {
+// ones name are read, a chunk of keys a read; otherwise every one, in one.
+const attachedFilters = (attach, docs) => {
   if (docs === null || attach.on.length !== 1) {
-    return {};
+    return [{}];
   }
 
   const [[local, foreign]] = attach.on;
   const keys = [...new Set(docs.map((doc) => keyValueAt(doc, local)))];
 
-  return keys.every(isKey) ? { [foreign]: { $in: keys } } : {};
+  if (!keys.every(isKey)) {
+    return [{}];
+  }
+
+  return chunked(keys).map((chunk) => ({ [foreign]: { $in: chunk } }));
 };
 
-// Each attached record read is charged as a record, and too many are refused
-// in the attached records' own name.
-const readAttached = async (attach, paths, meter, only) => {
-  const docs = await readCollection(attach.collection)
-    .find(attachedFilter(attach, only), {
+const tooManyAttached = (attach) =>
+  refuseQuery("TOO_BIG", { why: null, path: null, noun: attach.noun });
+
+// A read cut short is as many as are too many: it never reads the rest.
+const attachedFailed = (attach) => (error) => {
+  throw isReadCut(error) ? tooManyAttached(attach) : readFailed(error);
+};
+
+const readAttachedOf = (collection, attach, paths, meter) => (filter) =>
+  collection
+    .find(filter, {
       projection: attachProjection(attach, paths),
       maxTimeMS: Math.max(1, timeLeftOf(meter)),
       readPreference: SECONDARY,
@@ -98,10 +117,25 @@ const readAttached = async (attach, paths, meter, only) => {
       ...UNPROMOTED,
     })
     .toArray()
-    .catch(readFailed);
+    .catch(attachedFailed(attach));
 
-  if (docs.length > FULL_CAP) {
-    throw refuseQuery("TOO_BIG", { why: null, path: null, noun: attach.noun });
+// Each attached record read is charged as a record, and too many are refused
+// in the attached records' own name.
+const readAttached = async (source, attach, { paths, meter, only }) => {
+  const read = readAttachedOf(
+    storeOf(source).collection(attach.collection),
+    attach,
+    paths,
+    meter,
+  );
+  const docs = [];
+
+  for (const filter of attachedFilters(attach, only)) {
+    docs.push(...(await read(filter)));
+
+    if (docs.length > FULL_CAP) {
+      throw tooManyAttached(attach);
+    }
   }
 
   await eachStep(docs, meter, 1, () => {});
@@ -118,7 +152,9 @@ const withAttached = async (source, docs, paths, meter, only = null) => {
     paths.some(isAttached([as])),
   );
   const maps = await Promise.all(
-    needed.map((attach) => readAttached(attach, paths, meter, only && docs)),
+    needed.map((attach) =>
+      readAttached(source, attach, { paths, meter, only: only && docs }),
+    ),
   );
 
   return docs.map((doc) =>
@@ -138,11 +174,30 @@ const withAttached = async (source, docs, paths, meter, only = null) => {
   );
 };
 
+// A read cut short never read it all: too big to read whole.
+const localFailed = (error) => {
+  throw isReadCut(error) ? refuseQuery("TOO_BIG") : readFailed(error);
+};
+
+// The time a read has now, of what is left of the run: each read is given
+// what the one before it left, and one with none left is never sent.
+const readTimeOf = (meter) => {
+  const left = timeLeftOf(meter);
+
+  if (left < 1) {
+    throw refuseQuery("TOO_SLOW");
+  }
+
+  return left;
+};
+
 const readLocal = async (source, box, paths, meter, sized) => {
-  const collection = readCollection(box.collection);
-  const maxTimeMS = Math.max(1, timeLeftOf(meter));
+  const collection = storeOf(source).collection(box.collection);
   const size = await collection
-    .estimatedDocumentCount({ maxTimeMS, readPreference: SECONDARY })
+    .estimatedDocumentCount({
+      maxTimeMS: readTimeOf(meter),
+      readPreference: SECONDARY,
+    })
     .catch(readFailed);
 
   if (size > FULL_CAP) {
@@ -154,7 +209,7 @@ const readLocal = async (source, box, paths, meter, sized) => {
       {},
       {
         projection: sizedProjectionOf(localPaths(source, paths), sized),
-        maxTimeMS,
+        maxTimeMS: readTimeOf(meter),
         readPreference: SECONDARY,
         allowDiskUse: false,
         limit: FULL_CAP + 1,
@@ -162,7 +217,7 @@ const readLocal = async (source, box, paths, meter, sized) => {
       },
     )
     .toArray()
-    .catch(readFailed);
+    .catch(localFailed);
 
   // It may have grown since it was sized.
   if (docs.length > FULL_CAP) {
@@ -172,16 +227,17 @@ const readLocal = async (source, box, paths, meter, sized) => {
   return docs;
 };
 
-const storeOf = ({ bucket, collection, time }) =>
+const heldIn = ({ bucket, collection, time }) =>
   bucket
     ? { collection: bucket.collection, time: bucket.time.field }
     : { collection, time };
 
+// Its bucket's id where it has one, as an owner's source's box is named.
 export const fullBox = (source) => {
-  const { collection, time } = storeOf(source);
+  const { collection, time } = heldIn(source);
 
   return {
-    id: `${source.service.toLowerCase()}.${source.name}`,
+    id: source.bucket?.id ?? `${source.service.toLowerCase()}.${source.name}`,
     service: source.service,
     bucket: source.bucket ?? null,
     collection,
