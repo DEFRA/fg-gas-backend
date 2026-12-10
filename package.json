@@ -77,7 +77,7 @@
     "eslint-plugin-import-x": "4.17.1",
     "husky": "^9.1.7",
     "lint-staged": "^17.5.1",
-    "mongodb-memory-server": "^11.3.0",
+    "mongodb-memory-server": "^11.4.0",
     "neostandard": "^0.14.1",
     "nodemon": "^3.1.14",
     "openapi-types": "12.1.3",
