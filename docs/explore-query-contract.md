@@ -231,7 +231,7 @@ Never a filter value. Each read's outcome is logged, not audited.
 ## 6. Owner's data requirements
 
 Not wire format, but what GAS's description of a source may need of the owner's records, agreed
-per source in the owner's handover:
+per source before the owner deploys (section 8):
 
 - every index on its allow list built by a migration;
 - where GAS offers ref search on a collection, a top-level `refs` array of
@@ -315,7 +315,71 @@ For an implementer in another service (hapi, Joi, `mongodb` driver 7, one or mor
 
 ---
 
-## 8. Deploy order
+## 8. Implementing an owner
+
+For a team adding its service as an owner. Read sections 1 to 7 first; this section is the order
+of work, where to copy from, and what Caseworking learnt doing it.
+
+**Who does what**
+
+| The owner                                                      | GAS                                                                                                       |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `POST /actuators/explore/query`, accepting GAS's identity only | The definition of the owner's sources: fields, time field, labels, columns, the index lines it plans with |
+| The allow list of collections and index keys, in its code      | Planning, filtering, paging, documents, downloads                                                         |
+| The indexes, built by its migrations                           | Showing the owner's data in GPA                                                                           |
+| The checks, caps, rooms and audit of section 7                 | Checking every answer the owner sends                                                                     |
+
+GAS's team writes GAS's side (`docs/explore-owners.md`, "Where an owner's sources live"); the
+owner reviews what it says about its data.
+
+**Order of work**
+
+1. Agree with GAS: the owner's service name in queries (`db.<service>.<source>`) and each
+   source's name; for each collection, its database, the field that orders it in time and the
+   fields operators look records up by (each an index line, section 6); for each of those, the
+   BSON type it is stored as, since Explore compares by type as MongoDB does (a number stored in
+   some records and text in others is two values); and the owner's caps: its time cap and read
+   preference (section 3) and its reads per instance (section 7).
+2. The owner builds the endpoint by the checklist (section 7) and the index migrations, and
+   deploys. Nothing calls it yet.
+3. GAS adds the owner's sources and its entry, and deploys. The owner's data appears in GPA's
+   Explore.
+
+**Where to copy from.** Caseworking (fg-cw-backend) is the reference implementation, all of it
+about 1,000 lines of code besides tests:
+
+| What                                       | In fg-cw-backend                                                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| Allow list and its test                    | `src/actuators/explore/collections.js`                                                                                        |
+| Request schema and checks, operator walker | `src/actuators/schemas/explore-query-request.schema.js`, `src/actuators/explore/query-check.js`, `allowlist.js`, `limits.js`  |
+| Route and the read                         | `src/actuators/routes/explore-query.route.js`, `src/actuators/use-cases/explore-query.use-case.js`, `src/common/read-only.js` |
+| Framed records, counts                     | `src/actuators/explore/record-stream.js`, `query-answers.js`                                                                  |
+| Previews                                   | `src/actuators/explore/preview-envelope.js` around the two pinned files in `src/common/raw-bson/`                             |
+| Rooms and audit                            | `src/actuators/explore/read-rooms.js`, `audited-queries.js`                                                                   |
+| End-to-end tests                           | `test/actuators/explore-query.test.js`                                                                                        |
+
+The pinned files are kept byte-identical by `scripts/shared-files.js` (`npm run shared:hash`
+rewrites `SHARED.sha256`, `src/common/shared-files.test.js` checks it); copy the script too, and
+leave the pinned files out of the formatter and linter. Their tests are vitest; under jest, drop
+the `import … from "vitest"` line and they run as they are.
+
+**What Caseworking learnt**
+
+- Close a cursor exactly once. When the client-abort path and the stream's end both called
+  `cursor.close()`, the second ended the session first and the driver dropped the first one's
+  `killCursors`: the cursor stayed open on mongod.
+- A `Readable`'s `_read` can arrive while the pump is mid-push and be lost, and the stream hangs.
+  Drive the pump with a resume promise, not a "reading" flag.
+- `EJSON.deserialize(value, { relaxed: false })` turns a top-level `{ $regex }` or `{ $date }`
+  into a value, so check for BSONRegExp and Code after deserialising, never on the JSON. A
+  malformed `{ "$numberInt": "x" }` comes out as `0`, not an error: check the Extended JSON shapes
+  you accept.
+- Decimal128 `1.10` equals `1.1` in a query; round-trip tests need values that really differ.
+- In tests, `response.once("data")` consumes the first chunk; read the whole body.
+
+---
+
+## 9. Deploy order
 
 GAS and an owner on this protocol deploy together: an older GAS's reads go to a path this owner
 does not serve, and this GAS's reads carry a protocol an older owner does not know, so each is
