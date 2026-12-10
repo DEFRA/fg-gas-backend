@@ -27,9 +27,14 @@ import {
   readCwBucketTimeline,
 } from "../../src/grant-admin/repositories/cw-actuators.repository.js";
 import {
-  findCwExploreSources,
+  cwExploreFailure,
+  cwReadHeaders,
   queryCwExplore,
 } from "../../src/grant-admin/repositories/cw-explore.repository.js";
+import {
+  bodyOf,
+  remoteStore,
+} from "../../src/grant-admin/explore/remote-store.js";
 import {
   changeCwApiTokenExpiry,
   deleteCwApiToken,
@@ -530,284 +535,163 @@ describe("fg-gas-backend consumer of fg-cw-backend's case actuators", () => {
       ));
   });
 
+  // docs/explore-query-contract.md: Caseworking answers the reads GAS's
+  // engine plans of the collections its allow list holds. A records read
+  // streams BSON frames, which a pact can't match: its interaction pins the
+  // route, the body GAS sends and the content type only; the owner's own
+  // tests and GAS's remote-read integration test cover the frames.
   describe("the Explore actuators", () => {
-    const QUERY = {
-      v: 4,
-      source: "cases",
-      mode: "rows",
-      columns: [
-        { path: "caseRef" },
-        {
-          fn: "count",
-          path: "payload.answers.application.parcel.parcelId",
-          as: "parcels",
-        },
-      ],
-      where: {
-        all: [
-          { path: "workflowCode", op: "eq", values: [WORKFLOW] },
-          {
-            not: {
-              path: "currentStatus",
-              op: "regex",
-              values: [{ pattern: "^withdrawn", flags: "i" }],
-            },
-          },
-        ],
-      },
-      groupBy: null,
-      orderBy: null,
-      limit: 50,
-      positions: null,
-    };
+    const QUERY_ID = "6f1c7c1e-3f0e-4a59-9d4e-0a1f3c2b4d5e";
 
-    const exploreHeaders = {
+    const readHeaders = {
       ...operatorHeaders,
-      "x-explore-time-left-ms": regex("^\\d+$", "4500"),
+      "content-type": "application/json",
+      "x-explore-protocol": "1",
+      "x-explore-query-id": regex(GUID, QUERY_ID),
+      "x-explore-time-left-ms": regex("^[1-9]\\d*$", "4500"),
     };
 
-    const known = {
-      path: like("caseRef"),
-      type: regex("^(text|number|boolean|date)$", "text"),
-      index: like("ref"),
-      closed: boolean(false),
-      within: null,
+    const CW = {
+      id: "cw",
+      label: "Caseworking",
+      service: "CW",
+      query: queryCwExplore,
+      failure: cwExploreFailure,
     };
 
-    it("lists its sources, with the paths each suggests", () =>
+    const casesStore = () =>
+      remoteStore({
+        owner: CW,
+        headers: cwReadHeaders({ actor: ACTOR }),
+        queryId: QUERY_ID,
+      });
+
+    // The `_id` index every collection has: a one-key hint, and no sort,
+    // because the pact file stores an object's keys sorted, and an owner
+    // compares a hint or sort as ordered keys. The declared lines are checked
+    // in GAS's remote-read integration test, against its owner.
+    const HINT = { _id: 1 };
+    const BY_WORKFLOW = { workflowCode: { $in: [WORKFLOW] } };
+
+    // A read's body as GAS sends it: canonical Extended JSON.
+    const sent = (read) => JSON.parse(bodyOf({ collection: "cases", ...read }));
+
+    const COUNT = {
+      op: "countDocuments",
+      filter: BY_WORKFLOW,
+      hint: HINT,
+      limit: 5001,
+    };
+
+    const NEWEST = {
+      op: "find",
+      filter: BY_WORKFLOW,
+      projection: { caseRef: 1 },
+      hint: HINT,
+      limit: 50,
+    };
+
+    it("counts a box's records for GAS's engine", () =>
       run(
         {
           states: [{ description: "cases exist" }],
-          uponReceiving: "a read of the Explore sources",
-          withRequest: {
-            method: "GET",
-            path: "/actuators/explore/sources",
-            headers: { authorization },
-          },
-          willRespondWith: {
-            status: 200,
-            body: {
-              sources: eachLike({
-                name: like("cases"),
-                label: like("Cases, in Caseworking"),
-                service: like("CW"),
-                size: regex("^(big|small)$", "big"),
-                noun: { one: like("case"), many: like("cases") },
-                star: eachLike("caseRef"),
-                time: like("createdAt"),
-                answersAt: like("payload.answers"),
-                paths: eachLike(known),
-              }),
-            },
-          },
-        },
-        async () => {
-          const { sources } = await findCwExploreSources();
-
-          expect(sources[0].name).toBe("cases");
-        },
-      ));
-
-    it("answers its part of a query, rows per box", () =>
-      run(
-        {
-          states: [{ description: "cases exist" }],
-          uponReceiving: "an Explore query of cases",
+          uponReceiving: "an Explore count of cases by the _id index",
           withRequest: {
             method: "POST",
             path: "/actuators/explore/query",
-            headers: exploreHeaders,
-            body: QUERY,
+            headers: readHeaders,
+            body: sent(COUNT),
           },
           willRespondWith: {
             status: 200,
-            body: {
-              read: regex("^(exact|windowed|full)$", "exact"),
-              boxes: eachLike({
-                id: like("cw.cases"),
-                rows: eachLike({
-                  key: {
-                    t: regex(ISO, "2026-10-13T10:00:00.000Z"),
-                    i: like("6650c1e2a1b2c3d4e5f60718"),
-                  },
-                  open: {
-                    kind: like("case"),
-                    code: like(WORKFLOW),
-                    ref: like("client-ref-1"),
-                  },
-                  cells: like({ c0: "client-ref-1", c1: 2 }),
-                  order: null,
-                }),
-                to: null,
-                end: boolean(true),
-                count: { n: integer(1), capped: boolean(false) },
-              }),
-              groups: null,
-            },
+            body: { status: "done", count: integer(1) },
           },
         },
         async () => {
-          const part = await asOperator(() =>
-            queryCwExplore(QUERY, { actor: ACTOR, timeLeftMs: 5000 }),
+          const n = await asOperator(() =>
+            casesStore().collection("cases").countDocuments(BY_WORKFLOW, {
+              hint: HINT,
+              limit: 5001,
+              maxTimeMS: 5000,
+            }),
           );
 
-          expect(part.boxes[0].rows[0].open.kind).toBe("case");
+          expect(n).toBeGreaterThan(0);
         },
       ));
 
-    it("counts the records a query matches, capped", () => {
-      const counted = {
-        ...QUERY,
-        mode: "count",
-        columns: [{ fn: "count", path: "*" }],
-        where: { path: "workflowCode", op: "eq", values: [WORKFLOW] },
-        orderBy: null,
-        limit: 1,
-      };
-
-      return run(
-        {
-          states: [{ description: "cases exist" }],
-          uponReceiving: "an Explore count of cases",
-          withRequest: {
-            method: "POST",
-            path: "/actuators/explore/query",
-            headers: exploreHeaders,
-            body: counted,
-          },
-          willRespondWith: {
-            status: 200,
-            body: {
-              read: regex("^(exact|full)$", "exact"),
-              boxes: eachLike({
-                id: like("cw.cases"),
-                rows: [],
-                to: null,
-                end: boolean(true),
-                count: { n: integer(1), capped: boolean(false) },
-              }),
-              groups: null,
-            },
-          },
-        },
-        async () => {
-          const part = await asOperator(() =>
-            queryCwExplore(counted, { actor: ACTOR, timeLeftMs: 5000 }),
-          );
-
-          expect(part.boxes[0].count.n).toBeGreaterThan(0);
-        },
-      );
-    });
-
-    it("refuses a Query in a version it doesn't read", () =>
+    it("streams a box's records as frames", () =>
       run(
         {
           states: [{ description: "cases exist" }],
-          uponReceiving: "an Explore query in version 1",
+          uponReceiving: "an Explore read of cases by the _id index",
           withRequest: {
             method: "POST",
             path: "/actuators/explore/query",
-            headers: exploreHeaders,
-            body: { ...QUERY, v: 1 },
+            headers: readHeaders,
+            body: sent(NEWEST),
           },
           willRespondWith: {
-            status: 400,
-            body: { reason: "EXPLORE_QUERY_INVALID" },
+            status: 200,
+            headers: { "content-type": "application/octet-stream" },
           },
         },
         async () => {
-          const error = await asOperator(() =>
-            queryCwExplore(
-              { ...QUERY, v: 1 },
-              { actor: ACTOR, timeLeftMs: 5000 },
-            ),
-          ).catch((e) => e);
+          const res = await asOperator(() =>
+            queryCwExplore(bodyOf({ collection: "cases", ...NEWEST }), {
+              headers: {
+                ...cwReadHeaders({ actor: ACTOR }),
+                "content-type": "application/json",
+                "accept-encoding": "identity",
+                "x-explore-protocol": "1",
+                "x-explore-query-id": QUERY_ID,
+                "x-explore-time-left-ms": "4500",
+              },
+              signal: new AbortController().signal,
+            }),
+          );
 
-          expect(error.output.payload).toMatchObject({
-            hop: "CW-BE",
-            reason: "EXPLORE_QUERY_INVALID",
-          });
+          expect(res.statusCode).toBe(200);
+          expect(res.headers["content-type"]).toMatch(
+            /^application\/octet-stream/,
+          );
+          res.destroy();
         },
       ));
 
-    it("refuses a query it can't read exactly by its code and why, for GAS to word", () => {
-      const grouped = {
-        ...QUERY,
-        mode: "groups",
-        columns: [{ path: "currentStatus" }],
-        where: {
-          path: "payload.answers.applicant.business.name",
-          op: "regex",
-          values: [{ pattern: "x", flags: "" }],
-        },
-        groupBy: { path: "currentStatus" },
-        orderBy: null,
-      };
-
-      return run(
+    it("refuses a read off its allowlist, by its code alone", () =>
+      run(
         {
           states: [{ description: "cases exist" }],
-          uponReceiving: "an Explore query grouping a windowed read",
+          uponReceiving: "an Explore read with an operator off the allowlist",
           withRequest: {
             method: "POST",
             path: "/actuators/explore/query",
-            headers: exploreHeaders,
-            body: grouped,
+            headers: readHeaders,
+            body: sent({ ...COUNT, filter: { $where: "true" } }),
           },
           willRespondWith: {
             status: 400,
             body: {
               reason: "EXPLORE_QUERY_REFUSED",
-              refusal: "GROUP_NEEDS_EXACT",
-              detail: {
-                why: like("NOT_INDEXED"),
-                path: like("payload.answers.applicant.business.name"),
-              },
+              refusal: "OPERATOR",
             },
           },
         },
         async () => {
           const error = await asOperator(() =>
-            queryCwExplore(grouped, { actor: ACTOR, timeLeftMs: 5000 }),
-          ).catch((e) => e);
+            casesStore()
+              .collection("cases")
+              .countDocuments(
+                { $where: "true" },
+                { hint: HINT, limit: 5001, maxTimeMS: 5000 },
+              ),
+          ).catch((caught) => caught);
 
-          expect(error).toMatchObject({
-            refusal: "GROUP_NEEDS_EXACT",
-            service: "CW",
-            detail: {
-              why: "NOT_INDEXED",
-              path: "payload.answers.applicant.business.name",
-            },
+          expect(error.output.payload).toMatchObject({
+            hop: "CW-BE",
+            reason: "ERRORED",
           });
-        },
-      );
-    });
-
-    it("refuses an operator's second query while the first runs", () =>
-      run(
-        {
-          states: [
-            { description: "an Explore query of the operator is running" },
-          ],
-          uponReceiving: "a second Explore query of one operator",
-          withRequest: {
-            method: "POST",
-            path: "/actuators/explore/query",
-            headers: exploreHeaders,
-            body: QUERY,
-          },
-          willRespondWith: {
-            status: 429,
-            body: { reason: "EXPLORE_QUERY_BUSY", refusal: "BUSY" },
-          },
-        },
-        async () => {
-          const error = await asOperator(() =>
-            queryCwExplore(QUERY, { actor: ACTOR, timeLeftMs: 5000 }),
-          ).catch((e) => e);
-
-          expect(error).toMatchObject({ refusal: "BUSY", service: "CW" });
         },
       ));
   });

@@ -1,4 +1,5 @@
 import { BSON } from "mongodb";
+import { addsBox } from "./vocabulary.js";
 
 // Show it: one row of a run, read again by its record's `_id`. The run's
 // query keeps its columns, sort, $unwind and limit; its filter is replaced
@@ -45,7 +46,7 @@ const ID_KINDS = [
 const kindOf = (id) =>
   id === null ? null : (ID_KINDS.find(([, holds]) => holds(id.value)) ?? null);
 
-const isEvents = (source) => source.name === "events";
+const isEvents = addsBox;
 
 const hasBoxIff = (source, show) =>
   isEvents(source) === (show.service !== null && show.box !== null);

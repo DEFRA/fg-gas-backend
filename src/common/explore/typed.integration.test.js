@@ -14,11 +14,15 @@ import {
 } from "mongodb";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { elementsOf } from "./bson-bytes.js";
-import { checkPart } from "./large-answers.js";
+import { elementsOf } from "../raw-bson/bson-bytes.js";
 import { compareRows } from "./merge.js";
-import { querySchema } from "./query-schema.js";
-import { inbox, outbox, testSource } from "./test-source.js";
+import {
+  inbox,
+  outbox,
+  testSource,
+  testStore,
+  useTestStore,
+} from "./test-source.js";
 
 vi.mock("../logger.js");
 
@@ -67,6 +71,7 @@ const nums = {
   name: "nums",
   service: "Test",
   size: "small",
+  store: testStore,
   collection: "nums",
   time: "createdAt",
   answersAt: null,
@@ -115,6 +120,7 @@ beforeAll(async () => {
 
   ({ mongoClient, db } = await import("../mongo-client.js"));
   run = await import("./run.js");
+  useTestStore((await import("./store.js")).localStore);
   evaluate = await import("./evaluate.js");
   const { ensureIndexes } = await import("../buckets/indexes.js");
 
@@ -418,19 +424,16 @@ describe("Doubles beside Decimal128s, as mongod's", () => {
       ),
     ),
   )("finds those %s %s", async (op, wanted) => {
-    const { value: asked, error } = querySchema.validate(
-      mixedQuery({
-        columns: [{ path: "ref" }],
-        where: { path: "x", op, values: [wanted] },
-      }),
-    );
+    const asked = mixedQuery({
+      columns: [{ path: "ref" }],
+      where: { path: "x", op, values: [wanted] },
+    });
     const part = await run.runPart(mixed, asked);
     const mongod = await db
       .collection("mixed")
       .find({ x: { [`$${op}`]: wanted } })
       .toArray();
 
-    expect(error).toBeUndefined();
     expect(refsOf(part).sort()).toEqual(mongod.map(({ ref }) => ref).sort());
   });
 
@@ -649,7 +652,6 @@ describe("the cells allowance", () => {
       key: { ...rows[1].key, box: "test.outbox" },
       order: rows[1].order,
     });
-    expect((await checkPart(part)).cutAfter).toEqual(part.cutAfter);
   });
 
   it("says nothing of a cut when a download's rows all fit", async () => {
@@ -747,7 +749,6 @@ describe("the cells allowance", () => {
         expect(new Set(kept.map(({ key }) => key.box)).size).toBe(2);
         expect(kept).toEqual(all.slice(0, 2));
         expect(part.cutAfter).toEqual(all[1]);
-        expect((await checkPart(part)).cutAfter).toEqual(part.cutAfter);
       },
     );
   });

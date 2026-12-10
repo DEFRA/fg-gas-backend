@@ -16,27 +16,27 @@ const pointed = (text) => {
 
 describe("read rules", () => {
   it.each([
-    `db.applications.find({ ${NAME}: /hill/i })`,
-    "db.applications.find({ code: 'a' }).sort({ createdAt: -1 })",
-    "db.applications.find({ code: 'a' }).sort({ createdAt: 1 })",
-    "db.applications.aggregate([{ $match: { code: 'a' } }, { $group: { _id: '$currentStatus', n: { $sum: 1 } } }])",
-    "db.applications.countDocuments({ 'identifiers.sbi': '1' })",
-    "db.applications.countDocuments({ refs: { $in: ['sbi:1', 'agreement:a'] } })",
-    "db.applications.distinct('currentStatus', { code: 'a', createdAt: { $gte: '2026-01-01' } })",
-    "db.applications.distinct('currentStatus', { code: 'a', createdAt: { $gte: ISODate('2026-01-01') } })",
-    "db.applications.distinct('currentStatus', { $or: [{ code: 'a' }, { code: 'b' }] })",
-    "db.applications.countDocuments({ $or: [{ 'identifiers.sbi': '1' }, { clientRef: 'r' }, { refs: 'agreement:a' }] })",
-    "db.applications.countDocuments({ clientRef: { $in: ['a', 'b', 'c'] } })",
-    "db.applications.countDocuments({ 'identifiers.sbi': 200000001 })",
-    "db.agreements.find({ state: /x/ }).sort({ totalAmountPence: 1 })",
-    "db.agreements.countDocuments({ state: /x/ })",
+    `db.gas.applications.find({ ${NAME}: /hill/i })`,
+    "db.gas.applications.find({ code: 'a' }).sort({ createdAt: -1 })",
+    "db.gas.applications.find({ code: 'a' }).sort({ createdAt: 1 })",
+    "db.gas.applications.aggregate([{ $match: { code: 'a' } }, { $group: { _id: '$currentStatus', n: { $sum: 1 } } }])",
+    "db.gas.applications.countDocuments({ 'identifiers.sbi': '1' })",
+    "db.gas.applications.countDocuments({ refs: { $in: ['sbi:1', 'agreement:a'] } })",
+    "db.gas.applications.distinct('currentStatus', { code: 'a', createdAt: { $gte: '2026-01-01' } })",
+    "db.gas.applications.distinct('currentStatus', { code: 'a', createdAt: { $gte: ISODate('2026-01-01') } })",
+    "db.gas.applications.distinct('currentStatus', { $or: [{ code: 'a' }, { code: 'b' }] })",
+    "db.gas.applications.countDocuments({ $or: [{ 'identifiers.sbi': '1' }, { clientRef: 'r' }, { refs: 'agreement:a' }] })",
+    "db.gas.applications.countDocuments({ clientRef: { $in: ['a', 'b', 'c'] } })",
+    "db.gas.applications.countDocuments({ 'identifiers.sbi': 200000001 })",
+    "db.gas.agreements.find({ state: /x/ }).sort({ totalAmountPence: 1 })",
+    "db.gas.agreements.countDocuments({ state: /x/ })",
   ])("reads %s", (text) => {
     expect(pointed(text)).toBeUndefined();
   });
 
   it.each([
     [
-      `db.applications.aggregate([{ $match: { code: 'a', ${NAME}: /hill/ } }, { $group: { _id: '$currentStatus', n: { $sum: 1 } } }])`,
+      `db.gas.applications.aggregate([{ $match: { code: 'a', ${NAME}: /hill/ } }, { $group: { _id: '$currentStatus', n: { $sum: 1 } } }])`,
       CHECK_MESSAGES.countWindowed(
         "$group",
         "phases.answers.applicant.business.name is read a record at a time",
@@ -45,7 +45,7 @@ describe("read rules", () => {
       "/hill/",
     ],
     [
-      "db.applications.countDocuments({ 'phases.answers.parcels.areaHa': { $gt: 4 } })",
+      "db.gas.applications.countDocuments({ 'phases.answers.parcels.areaHa': { $gt: 4 } })",
       CHECK_MESSAGES.countWindowed(
         "countDocuments",
         "phases.answers.parcels.areaHa is read a record at a time",
@@ -54,7 +54,7 @@ describe("read rules", () => {
       "4",
     ],
     [
-      "db.applications.distinct('currentStatus', { $or: [{ code: 'a' }, { 'identifiers.sbi': 'b' }] })",
+      "db.gas.applications.distinct('currentStatus', { $or: [{ code: 'a' }, { 'identifiers.sbi': 'b' }] })",
       CHECK_MESSAGES.countWindowed(
         "distinct",
         "a condition under $or, $nor or $not is read a record at a time",
@@ -63,7 +63,7 @@ describe("read rules", () => {
       "'a'",
     ],
     [
-      "db.applications.countDocuments({ code: { $in: [null, 'a'] } })",
+      "db.gas.applications.countDocuments({ code: { $in: [null, 'a'] } })",
       CHECK_MESSAGES.countWindowed(
         "countDocuments",
         "code with null in $in, which also means no value, is read a record at a time",
@@ -72,7 +72,7 @@ describe("read rules", () => {
       "null",
     ],
     [
-      "db.applications.countDocuments({ clientRef: '' })",
+      "db.gas.applications.countDocuments({ clientRef: '' })",
       CHECK_MESSAGES.countWindowed(
         "countDocuments",
         "clientRef is read through its index only with a value or $in",
@@ -81,7 +81,7 @@ describe("read rules", () => {
       "''",
     ],
     [
-      "db.applications.countDocuments({ createdAt: { $gt: 4 } })",
+      "db.gas.applications.countDocuments({ createdAt: { $gt: 4 } })",
       CHECK_MESSAGES.countWindowed(
         "countDocuments",
         "createdAt is read through its index only with an ISODate and $gt, $gte, $lt or $lte",
@@ -90,7 +90,7 @@ describe("read rules", () => {
       "4",
     ],
     [
-      "db.applications.find({ currentConfigVersion: '1' }).sort({ clientRef: 1 })",
+      "db.gas.applications.find({ currentConfigVersion: '1' }).sort({ clientRef: 1 })",
       CHECK_MESSAGES.orderWindowed(
         "currentConfigVersion is read through its index only beside code",
         READ_SO,
@@ -98,7 +98,7 @@ describe("read rules", () => {
       "clientRef",
     ],
     [
-      "db.events.countDocuments({ eventType: { $gt: 'a' } })",
+      "db.gas.events.countDocuments({ eventType: { $gt: 'a' } })",
       CHECK_MESSAGES.countWindowed(
         "countDocuments",
         "eventType is read through its index only with a value, $ne, $in or $nin",
@@ -111,7 +111,7 @@ describe("read rules", () => {
   });
 
   it("names the method in a refusal the run itself makes", () => {
-    const source = vocabulary.sources.get("applications");
+    const source = vocabulary.sources.get("gas.applications");
     const query = {
       mode: "groups",
       where: {
@@ -138,9 +138,9 @@ describe("read rules", () => {
 });
 
 describe("narrowingPaths", () => {
-  const applications = vocabulary.sources.get("applications");
+  const applications = vocabulary.sources.get("gas.applications");
   const where = readQuery(
-    "db.applications.find({ code: 'a', $or: [{ clientRef: 'r' }, { clientRef: 's' }] })",
+    "db.gas.applications.find({ code: 'a', $or: [{ clientRef: 'r' }, { clientRef: 's' }] })",
     vocabulary,
   ).query.where;
 

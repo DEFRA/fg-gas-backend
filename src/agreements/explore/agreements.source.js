@@ -1,6 +1,7 @@
 import { agreementsCollection } from "../repositories/agreement.repository.js";
 
 export const agreementsSource = {
+  namespace: "gas",
   name: "agreements",
   label: "Agreements, in the Grant Application Service",
   service: "GAS",

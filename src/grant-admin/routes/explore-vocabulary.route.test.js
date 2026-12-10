@@ -56,4 +56,16 @@ describe("exploreVocabularyRoute", () => {
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(exploreVocabularyUseCase).toHaveBeenCalledWith();
   });
+
+  it("passes on nothing of the operator it is asked by", async () => {
+    exploreVocabularyUseCase.mockResolvedValue(VOCABULARY);
+
+    await server.inject({
+      method: "GET",
+      url: "/grant-admin/explore/vocabulary",
+      headers: { "x-actor": "Ada Lovelace" },
+    });
+
+    expect(exploreVocabularyUseCase).toHaveBeenCalledWith();
+  });
 });

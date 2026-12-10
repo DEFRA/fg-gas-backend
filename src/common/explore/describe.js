@@ -1,7 +1,7 @@
 import { STORED } from "../buckets/bucket.js";
 import { REFS, scansOf } from "../buckets/plan.js";
 import { readStoredValues, readTimeoutMs } from "../buckets/engine.js";
-import { readCollection } from "./read-only.js";
+import { storeOf } from "./store.js";
 
 const declares = {
   fact: (bucket, { fact }) => Object.hasOwn(bucket.facts, fact),
@@ -114,13 +114,18 @@ const declaredOf = (bucket, field) => {
   return Array.isArray(field.labels) ? field.labels : null;
 };
 
-const storedOf = async (bucket, field) => {
-  const values = await readStoredValues(
+// A stored fact's values, read from the index its first line leads in the
+// source's store, as the lists read them.
+const readFromIndex = (source) => (bucket, fact) =>
+  readStoredValues(
     bucket,
-    factNameOf(field),
+    fact,
     readTimeoutMs(),
-    readCollection(bucket.collection),
+    storeOf(source).collection(bucket.collection),
   );
+
+const storedOf = async (readStored, bucket, field) => {
+  const values = await readStored(bucket, factNameOf(field));
 
   return values?.map((value) => ({ value }));
 };
@@ -128,13 +133,13 @@ const storedOf = async (bucket, field) => {
 const isStored = (bucket, field) =>
   Boolean(bucket) && factOf(bucket, field).values === STORED;
 
-const listedOf = (bucket, field) =>
+const listedOf = (readStored, bucket, field) =>
   isStored(bucket, field)
-    ? storedOf(bucket, field)
+    ? storedOf(readStored, bucket, field)
     : Promise.resolve(declaredOf(bucket, field));
 
-const knownOf = async (bucket, field) => {
-  const values = await listedOf(bucket, field);
+const knownOf = async (readStored, bucket, field) => {
+  const values = await listedOf(readStored, bucket, field);
 
   return values && values.length <= MAX_KNOWN ? values : null;
 };
@@ -142,12 +147,17 @@ const knownOf = async (bucket, field) => {
 // The values each closed path is known to hold, as declared or as read from
 // the index (bounded, as the lists read them), for the editor to suggest.
 // Open paths, and stored ones with too many values, have none.
-export const knownValuesOf = async (source) => {
+// `readStored(bucket, fact)` reads a stored fact's values, or null for too
+// many; by default from the source's own store.
+export const knownValuesOf = async (
+  source,
+  readStored = readFromIndex(source),
+) => {
   const bucket = bucketOf(source);
   const listed = await Promise.all(
     source.paths.map(async (entry) => [
       entry.path,
-      await knownOf(bucket, entry),
+      await knownOf(readStored, bucket, entry),
     ]),
   );
 

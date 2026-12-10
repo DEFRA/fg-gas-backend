@@ -86,23 +86,19 @@ const mutated = (next, text) => {
 };
 
 const vocabulary = exploreVocabulary();
-const UNAVAILABLE = [...vocabulary.unavailable.values()];
 
-// A source whose service didn't answer throws that service's own failure.
 const outcomeOf = (text) => {
   try {
     const result = readQuery(text, vocabulary);
 
     return result.error ?? result.query;
   } catch (error) {
-    return UNAVAILABLE.includes(error) ? "unavailable" : error;
+    return error;
   }
 };
 
 const isAnswer = (outcome) =>
-  outcome === "unavailable" ||
-  typeof outcome.message === "string" ||
-  typeof outcome.mode === "string";
+  typeof outcome.message === "string" || typeof outcome.mode === "string";
 
 describe("readQuery never throws", () => {
   it("on random token soup", () => {

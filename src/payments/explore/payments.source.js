@@ -17,6 +17,7 @@ const openApplication = (doc) => {
 };
 
 export const paymentsSource = {
+  namespace: "gas",
   name: "payments",
   label: "Payments, in the Grant Application Service",
   service: "GAS",

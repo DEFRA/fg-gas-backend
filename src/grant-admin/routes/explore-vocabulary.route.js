@@ -11,7 +11,7 @@ export const exploreVocabularyRoute = {
   options: {
     ...answersShell(SHELL_ALWAYS),
     description:
-      "Admin: the sources and paths an Explore query may name, kept for 60 seconds, 10 when a source is missing",
+      "Admin: the sources and paths an Explore query may name, kept for 60 seconds, 10 when an owner source's known values could not be read",
     tags: ["api"],
     cache: { otherwise: "no-store" },
     response: {

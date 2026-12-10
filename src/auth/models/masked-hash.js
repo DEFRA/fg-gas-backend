@@ -1,4 +1,7 @@
-import { elementsOf, isBsonDocument } from "../../common/explore/bson-bytes.js";
+import {
+  elementsOf,
+  isBsonDocument,
+} from "../../common/raw-bson/bson-bytes.js";
 
 // All a token listing shows of a hash: its first and last three characters.
 export const HASH_LENGTH = 64;

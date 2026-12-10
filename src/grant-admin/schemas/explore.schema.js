@@ -1,6 +1,6 @@
 import Joi from "joi";
 import { checkEach, hasCells } from "../../common/explore/large-answers.js";
-import { isIdText } from "../../common/explore/bson-bytes.js";
+import { isIdText } from "../../common/raw-bson/bson-bytes.js";
 import {
   MAX_DOCUMENT_BYTES,
   MAX_LIMIT,

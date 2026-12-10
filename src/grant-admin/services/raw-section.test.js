@@ -1,6 +1,6 @@
 import { BSON } from "mongodb";
 import { describe, expect, it } from "vitest";
-import { valuesOf } from "../../common/explore/bson-bytes.js";
+import { valuesOf } from "../../common/raw-bson/bson-bytes.js";
 import { rawSectionOf } from "./raw-section.js";
 
 const MIB = 1024 * 1024;
