@@ -135,6 +135,36 @@ describe("ConfigVersionFiles", () => {
     expect(files.missingFiles()).toEqual(["grant", "payment"]);
   });
 
+  it("takes and names a requirements file after the payment file", () => {
+    const row = aRow();
+    row.definitions.requirements = {
+      s3Key: "woodland/2.0.0/requirements.json",
+      fetchStatus: "pending",
+      fetchAttempts: 0,
+      fetchError: null,
+    };
+
+    const files = ConfigVersionFiles.fromDocument(
+      row,
+      new Set(["grant", "agreement"]),
+    );
+
+    expect(Object.keys(files.files)).toEqual([
+      "grant",
+      "agreement",
+      "payment",
+      "requirements",
+    ]);
+    expect(files.files.requirements).toEqual({
+      stored: false,
+      fetchStatus: "pending",
+      fetchAttempts: 0,
+      fetchError: null,
+      s3Key: "woodland/2.0.0/requirements.json",
+    });
+    expect(files.missingFiles()).toEqual(["payment", "requirements"]);
+  });
+
   it("names no file, and is all stored, when every one is stored", () => {
     const files = new ConfigVersionFiles(
       aVersion({ files: { grant: aFile(true, "pending") } }),

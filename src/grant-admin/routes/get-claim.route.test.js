@@ -102,6 +102,7 @@ describe("getClaimRoute", () => {
   it("reads neither the submitted Claims nor their Payments", async () => {
     getApplicationClaimsOverview.mockResolvedValue({
       claimsPage: { details: { banner } },
+      availableTabs: ["claims", "requirements"],
       applicationContext: {},
       creationOptions: [template],
       claimsRequiredRoles: null,
@@ -126,6 +127,7 @@ describe("getClaimRoute", () => {
 
     getApplicationClaimsOverview.mockResolvedValue({
       claimsPage: { details: { banner } },
+      availableTabs: ["claims", "requirements"],
       applicationContext: {},
       creationOptions: [template],
       claimsRequiredRoles: null,
@@ -157,6 +159,7 @@ describe("getClaimRoute", () => {
     });
     expect(result.result).toEqual({
       banner,
+      availableTabs: ["claims", "requirements"],
       availableEntitlements: [template],
       claimableEntitlements: [],
       claimsRequiredRoles: null,
@@ -168,6 +171,7 @@ describe("getClaimRoute", () => {
   it("returns 409 when the claim code already has an entitlement", async () => {
     getApplicationClaimsOverview.mockResolvedValue({
       claimsPage: { details: { banner } },
+      availableTabs: ["claims", "requirements"],
       applicationContext: {},
       creationOptions: [],
       claimsRequiredRoles: null,
@@ -189,6 +193,7 @@ describe("getClaimRoute", () => {
   it("returns 404 when the claim code is not available", async () => {
     getApplicationClaimsOverview.mockResolvedValue({
       claimsPage: { details: { banner } },
+      availableTabs: ["claims", "requirements"],
       applicationContext: {},
       creationOptions: [],
       claimsRequiredRoles: null,
@@ -220,6 +225,7 @@ describe("getClaimRoute", () => {
     beforeEach(() => {
       getApplicationClaimsOverview.mockResolvedValue({
         claimsPage: { details: { banner } },
+        availableTabs: ["claims", "requirements"],
         applicationContext: {},
         creationOptions: [template],
         claimsRequiredRoles: CLAIMS_ROLES,

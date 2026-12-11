@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgreementPaymentRequestedEvent } from "../agreements/events/agreement-payment-requested.event.js";
+import { Agreement } from "../agreements/models/agreement.js";
 import { agreementStatusUpdated } from "../agreements/events/agreement-status-updated.event.js";
 import { ClaimPaymentRequestedEvent } from "../grants/events/claim-payment-requested.event.js";
 import { agreementCreatePayment } from "../payments/events/create-payment.event.js";
@@ -60,13 +61,13 @@ describe("saveEvents", () => {
 
   it("uses the Agreement request's message group when source fields are nested", async () => {
     const event = new AgreementPaymentRequestedEvent({
-      agreement: {
+      agreement: new Agreement({
         agreementNumber: "AGR-1",
         version: 2,
         code: "woodland",
         configVersion: "1.39.1",
         correlationId: "correlation-1",
-      },
+      }),
       executedAt: "2026-09-14T13:11:01.000Z",
     });
 

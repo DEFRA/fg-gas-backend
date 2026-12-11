@@ -2,15 +2,22 @@ import { logger } from "../../common/logger.js";
 import { withAudit } from "../../events/with-audit.js";
 import { buildAgreementViewAudit } from "../services/agreement-audit.js";
 import { buildAgreementDocumentPageModel } from "../services/build-agreement-page-model.js";
-import { loadCurrentAgreementContext } from "./load-current-agreement-context.js";
-import { loadAgreementDocument } from "./load-current-agreement.js";
+import {
+  loadApplicantAgreementContext,
+  loadCurrentAgreementContext,
+} from "./load-current-agreement-context.js";
+import {
+  isApplicantAccess,
+  loadAgreementDocument,
+} from "./load-current-agreement.js";
 
 const getAgreementDocumentPageModel = async ({ agreementNumber, access }) => {
   logger.info({ agreementNumber }, "Getting read-only agreement document");
   const agreement = await loadAgreementDocument({ agreementNumber, access });
-  const { agreementDefinition, etag } = await loadCurrentAgreementContext({
-    agreement,
-  });
+  const loadContext = isApplicantAccess(access)
+    ? loadApplicantAgreementContext
+    : loadCurrentAgreementContext;
+  const { agreementDefinition, etag } = await loadContext({ agreement });
   const pageModel = await buildAgreementDocumentPageModel({
     agreement,
     agreementDefinition,

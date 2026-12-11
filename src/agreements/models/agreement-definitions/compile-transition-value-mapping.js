@@ -1,5 +1,4 @@
 import Boom from "@hapi/boom";
-import { isDeepStrictEqual } from "node:util";
 import {
   resolveProcessMapping,
   validateProcessMapping,
@@ -10,8 +9,6 @@ import { reconcileTransitionIdentities } from "../materialise-agreement-identiti
 import { formatValidationErrorPaths } from "./format-validation-error-paths.js";
 import { findProcessOutputDependencies } from "./processes/find-process-output-dependencies.js";
 import { findUnknownMappingField } from "./processes/find-unknown-mapping-field.js";
-
-const immutableValueFields = ["schemeCode", "name", "applicant", "application"];
 
 const transitionEntries = (definition) =>
   Object.entries(definition.states).flatMap(([stateName, state]) =>
@@ -130,16 +127,6 @@ const validateWith = (definition, schema, candidate) => {
   return structuredClone(result.value);
 };
 
-const assertImmutableValues = (agreement, candidate) => {
-  for (const field of immutableValueFields) {
-    if (!isDeepStrictEqual(candidate[field], agreement[field])) {
-      throw Boom.badImplementation(
-        `Agreement transition cannot change immutable Agreement field "${field}"`,
-      );
-    }
-  }
-};
-
 const resolveMapping = async (definition, mapping, { agreement, outputs }) => {
   try {
     const mapped = await resolveProcessMapping(mapping, {
@@ -151,13 +138,20 @@ const resolveMapping = async (definition, mapping, { agreement, outputs }) => {
       transitionAgreementValueCandidateSchema,
       mapped,
     );
-    assertImmutableValues(agreement, candidate);
+    agreement.assertTransitionValues(candidate);
 
-    return validateWith(
+    // Checked with the requirements the agreement keeps, so a transition
+    // cannot leave one covering an action or item it no longer has.
+    const { requirements, ...values } = validateWith(
       definition,
       agreementValueSchema,
-      reconcileTransitionIdentities(agreement, candidate),
+      {
+        ...reconcileTransitionIdentities(agreement, candidate),
+        requirements: agreement.requirements,
+      },
     );
+
+    return values;
   } catch (error) {
     if (Boom.isBoom(error)) {
       throw error;

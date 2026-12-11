@@ -549,6 +549,33 @@ describe("pages", () => {
     expect((await findByCode("woodland", "1.1.0")).admin).toEqual(admin);
   });
 
+  it("persists and rehydrates who may change requirements", async () => {
+    const requirements = {
+      requiredRoles: { allOf: ["ROLE_REQS"], anyOf: [] },
+    };
+    const insertOne = vi.fn();
+    db.collection.mockReturnValue({ insertOne });
+
+    const saved = await saveFromDefinition(
+      { ...definition, requirements },
+      "1.1.0",
+    );
+
+    expect(saved.requirements).toEqual(requirements);
+    expect(insertOne).toHaveBeenCalledWith(
+      expect.objectContaining({ requirements }),
+      { session: undefined },
+    );
+    db.collection.mockReturnValue({
+      findOne: vi
+        .fn()
+        .mockResolvedValue({ ...definition, requirements, version: "1.1.0" }),
+    });
+    expect((await findByCode("woodland", "1.1.0")).requirements).toEqual(
+      requirements,
+    );
+  });
+
   it("rehydrates pages from a stored document via findByCode", async () => {
     const findOne = vi
       .fn()

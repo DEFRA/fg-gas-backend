@@ -4,6 +4,7 @@ import {
   findAgreementBySourceIdentity,
 } from "../repositories/agreement.repository.js";
 import {
+  isApplicantAccess,
   loadAgreementDocument,
   loadAgreementForAction,
   loadCurrentAgreement,
@@ -157,5 +158,14 @@ describe("load current Agreement", () => {
         },
       }),
     ).rejects.toMatchObject({ output: { statusCode: 404 } });
+  });
+});
+
+describe("isApplicantAccess", () => {
+  it.each([
+    ["defra", true],
+    ["entra", false],
+  ])("answers whether a %s caller is the applicant", (source, expected) => {
+    expect(isApplicantAccess({ source, sbi: "900000013" })).toBe(expected);
   });
 });

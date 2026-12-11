@@ -1,0 +1,334 @@
+{
+  "code": "example-grant-with-requirements",
+  "schemaVersion": 1,
+  "subjectLabels": {
+    "action": "jsonata:subject.code & ' — ' & subject.description & ' (' & subject.id & ')'"
+  },
+  "subjectLocations": {
+    "action": {
+      "location": "jsonata:subject.description",
+      "noun": { "one": "site", "other": "sites" }
+    }
+  },
+  "categories": [
+    {
+      "code": "GENERAL",
+      "label": "General conditions",
+      "description": "Agreement-wide conditions.",
+      "order": 1
+    },
+    {
+      "code": "ACTION_MANAGEMENT",
+      "label": "Activity requirements",
+      "order": 2
+    },
+    {
+      "code": "OUTCOMES",
+      "label": "Expected outcomes",
+      "order": 3
+    },
+    {
+      "code": "SPECIAL",
+      "label": "Special conditions",
+      "order": 4
+    }
+  ],
+  "templates": [
+    {
+      "code": "GEN_RECORD_KEEPING",
+      "referenceCode": "G1",
+      "category": "GENERAL",
+      "title": "Maintain delivery records",
+      "order": 10,
+      "scope": { "level": "agreement" },
+      "mandatory": true,
+      "includedByDefault": true,
+      "editable": false,
+      "components": [
+        {
+          "component": "paragraph",
+          "text": "You must keep invoices and delivery records for the duration of the agreement."
+        }
+      ]
+    },
+    {
+      "code": "GEN_ANNUAL_REPORT",
+      "referenceCode": "G2",
+      "category": "GENERAL",
+      "title": "Send an annual progress report",
+      "order": 20,
+      "scope": { "level": "agreement" },
+      "mandatory": true,
+      "includedByDefault": true,
+      "components": [
+        {
+          "component": "paragraph",
+          "text": "You must send a progress report by {{reportDueDate}} each year{{reportRecipient}}."
+        }
+      ],
+      "parameters": {
+        "reportDueDate": {
+          "type": "dayMonth",
+          "label": "Annual report due date",
+          "defaultValue": { "day": 31, "month": 3 }
+        },
+        "reportRecipient": {
+          "type": "text",
+          "label": "Report recipient",
+          "required": false,
+          "prefix": " to ",
+          "maxLength": 120
+        }
+      }
+    },
+    {
+      "code": "GEN_FUNDING_ACKNOWLEDGEMENT",
+      "referenceCode": "G3",
+      "category": "GENERAL",
+      "title": "Acknowledge the funding on signage",
+      "order": 30,
+      "scope": { "level": "agreement" },
+      "condition": "jsonata:$count(agreement.items[code = 'SIGNAGE']) > 0",
+      "mandatory": true,
+      "includedByDefault": true,
+      "components": [
+        {
+          "component": "paragraph",
+          "text": "You must acknowledge the funding on every sign paid for under this agreement."
+        }
+      ]
+    },
+    {
+      "code": "ACT_DELIVERY_STANDARD",
+      "referenceCode": "A1",
+      "category": "ACTION_MANAGEMENT",
+      "title": "Deliver each activity to the agreed standard",
+      "order": 10,
+      "scope": {
+        "level": "action",
+        "match": { "codes": ["MAINTAIN", "TRAIN"] },
+        "deduplicateByCode": true
+      },
+      "mandatory": true,
+      "includedByDefault": true,
+      "components": [
+        {
+          "component": "paragraph",
+          "text": "You must keep {{evidenceTypes}} as evidence of each delivery."
+        },
+        {
+          "component": "unordered-list",
+          "items": [
+            { "component": "text", "text": "the date of each delivery" },
+            { "component": "text", "text": "the quantity delivered" }
+          ]
+        },
+        {
+          "component": "url",
+          "text": "Find grant guidance",
+          "href": "https://www.gov.uk"
+        }
+      ],
+      "parameters": {
+        "evidenceTypes": {
+          "type": "multiselect",
+          "label": "Evidence to keep",
+          "minSelected": 1,
+          "lastSeparator": " and ",
+          "defaultValue": ["INVOICES", "PHOTOS"],
+          "options": [
+            {
+              "value": "PHOTOS",
+              "label": "Dated photographs",
+              "text": "dated photographs"
+            },
+            { "value": "INVOICES", "label": "Invoices", "text": "invoices" },
+            { "value": "LOGS", "label": "Work logs", "text": "work logs" }
+          ]
+        }
+      }
+    },
+    {
+      "code": "ACT_LARGE_ACTIVITY_PLAN",
+      "referenceCode": "A2",
+      "category": "ACTION_MANAGEMENT",
+      "title": "Agree a delivery plan for a large activity",
+      "order": 20,
+      "scope": { "level": "action" },
+      "condition": "jsonata:subject.quantity >= 10",
+      "mandatory": true,
+      "includedByDefault": true,
+      "components": [
+        {
+          "component": "paragraph",
+          "text": "You must agree a delivery plan for this activity before you start it."
+        }
+      ]
+    },
+    {
+      "code": "ACT_SITE_VISITS",
+      "referenceCode": "A4",
+      "category": "ACTION_MANAGEMENT",
+      "title": "Allow site visits",
+      "order": 25,
+      "scope": {
+        "level": "action",
+        "match": { "codes": ["MAINTAIN"] },
+        "deduplicateByCode": true
+      },
+      "mandatory": false,
+      "includedByDefault": true,
+      "components": [
+        {
+          "component": "paragraph",
+          "text": "You must allow up to {{visitsPerYear}} at the site of this activity."
+        }
+      ],
+      "parameters": {
+        "visitsPerYear": {
+          "type": "number",
+          "label": "Visits a year",
+          "min": 1,
+          "max": 12,
+          "defaultValue": 2,
+          "suffix": " visits a year"
+        }
+      }
+    },
+    {
+      "code": "ACT_SUPERVISION",
+      "category": "ACTION_MANAGEMENT",
+      "title": "Supervise training sessions",
+      "order": 30,
+      "scope": {
+        "level": "action",
+        "match": { "codes": ["TRAIN"] }
+      },
+      "mandatory": false,
+      "includedByDefault": false,
+      "components": [
+        {
+          "component": "paragraph",
+          "text": "A qualified supervisor must attend at least {{supervisedPercent}}% of sessions{{supervisorQualification}}."
+        }
+      ],
+      "parameters": {
+        "supervisedPercent": {
+          "type": "number",
+          "label": "Sessions supervised",
+          "min": 10,
+          "max": 100,
+          "defaultValue": 50
+        },
+        "supervisorQualification": {
+          "type": "text",
+          "label": "Required qualification",
+          "required": false,
+          "prefix": " (qualification: ",
+          "suffix": ")",
+          "maxLength": 120
+        }
+      }
+    },
+    {
+      "code": "ITEM_COMPLETION",
+      "referenceCode": "A3",
+      "category": "ACTION_MANAGEMENT",
+      "title": "Complete each item",
+      "order": 40,
+      "scope": {
+        "level": "item",
+        "match": { "codes": ["EQUIPMENT", "SIGNAGE"] }
+      },
+      "mandatory": true,
+      "includedByDefault": true,
+      "components": [
+        {
+          "component": "paragraph",
+          "text": "You must complete this item by {{completionDate}}."
+        }
+      ],
+      "parameters": {
+        "completionDate": { "type": "date", "label": "Completion date" }
+      }
+    },
+    {
+      "code": "OUT_ACTIVITY_OUTCOME",
+      "referenceCode": "O1",
+      "category": "OUTCOMES",
+      "title": "Activity outcome",
+      "order": 10,
+      "scope": {
+        "level": "action",
+        "match": { "codes": ["MAINTAIN", "TRAIN"] },
+        "deduplicateByCode": true
+      },
+      "mandatory": true,
+      "includedByDefault": true,
+      "components": [
+        {
+          "component": "paragraph",
+          "text": "By the end of year 1, {{outcome}}."
+        }
+      ],
+      "parameters": {
+        "outcome": {
+          "type": "select",
+          "label": "Expected outcome",
+          "options": [
+            {
+              "value": "STANDARD",
+              "label": "Standard outcome",
+              "text": "at least 90% of the planned quantity has been delivered"
+            },
+            {
+              "value": "TAILORED",
+              "label": "Tailored target",
+              "text": "at least {{targetPercent}}% of {{targetMeasure}} has been achieved",
+              "parameters": {
+                "targetPercent": {
+                  "type": "number",
+                  "label": "Target percentage",
+                  "min": 10,
+                  "max": 100
+                },
+                "targetMeasure": {
+                  "type": "text",
+                  "label": "What is measured",
+                  "maxLength": 200
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "SPECIAL_CONDITION",
+      "category": "SPECIAL",
+      "title": "Special condition",
+      "order": 100,
+      "scope": { "level": "agreement" },
+      "mandatory": false,
+      "includedByDefault": false,
+      "allowMultiple": true,
+      "components": [
+        { "component": "heading", "level": 5, "text": "{{conditionHeading}}" },
+        { "component": "paragraph", "text": "{{conditionText}}" }
+      ],
+      "parameters": {
+        "conditionHeading": {
+          "type": "text",
+          "label": "Condition heading",
+          "maxLength": 120
+        },
+        "conditionText": {
+          "type": "textarea",
+          "label": "Condition wording",
+          "minLength": 10,
+          "maxLength": 2000
+        }
+      }
+    }
+  ]
+}

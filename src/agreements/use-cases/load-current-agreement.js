@@ -31,6 +31,9 @@ export const loadCurrentAgreementByNumber = async ({
   session,
 }) => requireAgreement(await findAgreementByNumber(agreementNumber, session));
 
+// The caller is the applicant, not a Defra operator.
+export const isApplicantAccess = (access) => access.source === "defra";
+
 const isMatchingDocumentAccess = (agreement, access) =>
   ["defra", "entra"].includes(access.source) &&
   agreement.identifiers.sbi === access.sbi;
@@ -40,7 +43,7 @@ const assertDocumentAccess = (agreement, access) =>
 
 const assertActionAccess = (agreement, access) =>
   requireAgreement(
-    access.source === "defra" &&
+    isApplicantAccess(access) &&
       isMatchingDocumentAccess(agreement, access) &&
       agreement,
   );

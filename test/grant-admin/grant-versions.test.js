@@ -478,7 +478,7 @@ describe("GET /grant-admin/grants/{code}/versions/{version}/{tab}", () => {
               process: "REQUEST_APPLICATION_WITHDRAWAL",
               setsStatus: "APPLICATION_WITHDRAWN",
               tellsCw: true,
-              onlyWhen: "no agreement is on offer",
+              onlyWhen: "no agreement is drafted or on offer",
             },
           ],
         },

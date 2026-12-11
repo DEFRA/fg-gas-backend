@@ -8,6 +8,7 @@ import { description } from "./metadata/description.js";
 import { startDate } from "./metadata/start-date.js";
 import { title } from "./metadata/title.js";
 import { pages } from "./pages.js";
+import { requiredRoles } from "./required-roles.js";
 import { phases } from "./phases.js";
 
 const MAX_ACTIONS = 20;
@@ -42,6 +43,10 @@ export const grantDefinition = Joi.object({
   entitlementTemplates: entitlementTemplates.optional(),
   pages: pages.min(0).optional(),
   claims: claims.optional(),
+  requirements: Joi.object({ requiredRoles: requiredRoles.optional() })
+    .unknown(false)
+    .optional()
+    .label("Requirements"),
   admin: Joi.object({ role: Joi.string().trim().required() })
     .unknown(false)
     .optional(),

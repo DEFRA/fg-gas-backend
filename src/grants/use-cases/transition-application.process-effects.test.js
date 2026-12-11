@@ -20,7 +20,10 @@ import { addAgreementUseCase } from "./add-agreement.use-case.js";
 import { applyAgreementTerminationUseCase } from "./apply-agreement-termination.use-case.js";
 import { cancelAgreementUseCase } from "./cancel-agreement.use-case.js";
 import { createAgreementCommandUseCase } from "./create-agreement-command.use-case.js";
+import { reportAgreementNotReadyUseCase } from "./report-agreement-not-ready.use-case.js";
+import { offerAgreementUseCase } from "./offer-agreement.use-case.js";
 import { requestAgreementCancellationUseCase } from "./request-agreement-cancellation.use-case.js";
+import { requestAgreementOfferUseCase } from "./request-agreement-offer.use-case.js";
 import { requestAgreementTerminationUseCase } from "./request-agreement-termination.use-case.js";
 import {
   isGrantProcess,
@@ -90,6 +93,7 @@ describe("what each grant process declares it does", () => {
 
   it.each([
     ["GENERATE_OFFER", createAgreementCommandUseCase, null],
+    ["CREATE_DRAFT_AGREEMENT", createAgreementCommandUseCase, null],
     ["STORE_AGREEMENT_CASE", addAgreementUseCase, null],
     ["ACCEPT_AGREEMENT", acceptAgreementUseCase, AgreementStatus.Offered],
     ["CANCEL_AGREEMENT", cancelAgreementUseCase, AgreementStatus.Offered],
@@ -98,6 +102,17 @@ describe("what each grant process declares it does", () => {
       requestAgreementCancellationUseCase,
       AgreementStatus.Offered,
     ],
+    [
+      "REQUEST_AGREEMENT_OFFER",
+      requestAgreementOfferUseCase,
+      AgreementStatus.Draft,
+    ],
+    [
+      "REPORT_AGREEMENT_NOT_READY",
+      reportAgreementNotReadyUseCase,
+      AgreementStatus.Draft,
+    ],
+    ["OFFER_AGREEMENT", offerAgreementUseCase, AgreementStatus.Draft],
     ["WITHDRAW_AGREEMENT", withdrawAgreementUseCase, AgreementStatus.Offered],
     [
       "REQUEST_AGREEMENT_TERMINATION",
@@ -123,7 +138,7 @@ describe("what each grant process declares it does", () => {
     },
   );
 
-  it("REQUEST_APPLICATION_WITHDRAWAL sets and tells CW the status it declares when no agreement is on offer", async () => {
+  it("REQUEST_APPLICATION_WITHDRAWAL sets and tells CW the status it declares when no agreement is drafted or on offer", async () => {
     const application = anApplication(null);
     findByClientRefAndCode.mockResolvedValue(application);
 
@@ -133,7 +148,7 @@ describe("what each grant process declares it does", () => {
       process: "REQUEST_APPLICATION_WITHDRAWAL",
       setsStatus: application.currentStatus,
       tellsCw: tellsCaseworking(),
-      onlyWhen: "no agreement is on offer",
+      onlyWhen: "no agreement is drafted or on offer",
     });
     expect(application.currentStatus).toBe(ApplicationStatus.Withdrawn);
   });
@@ -146,6 +161,23 @@ describe("what each grant process declares it does", () => {
 
     expect(tellsCaseworking()).toBe(false);
     expect(application.currentStatus).toBe(ApplicationStatus.Review);
+  });
+
+  it("REQUEST_APPLICATION_WITHDRAWAL does neither while an agreement is drafted", async () => {
+    const application = anApplication(AgreementStatus.Draft);
+    findByClientRefAndCode.mockResolvedValue(application);
+
+    await withdrawApplicationUseCase(command, {});
+
+    expect(tellsCaseworking()).toBe(false);
+    expect(application.currentStatus).toBe(ApplicationStatus.Review);
+  });
+
+  it("declares which agreement-offer processes tell CW", () => {
+    expect(processEffectsOf("CREATE_DRAFT_AGREEMENT").tellsCw).toBe(false);
+    expect(processEffectsOf("REQUEST_AGREEMENT_OFFER").tellsCw).toBe(false);
+    expect(processEffectsOf("REPORT_AGREEMENT_NOT_READY").tellsCw).toBe(true);
+    expect(processEffectsOf("OFFER_AGREEMENT").tellsCw).toBe(true);
   });
 
   it("has no effects for a process with no handler", () => {

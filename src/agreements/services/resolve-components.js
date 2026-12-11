@@ -130,8 +130,33 @@ const resolveTemplate = async (component, scope) => {
   return resolveComponentList(template.content, { ...scope, row });
 };
 
+const isComponentNode = (node) =>
+  node !== null &&
+  typeof node === "object" &&
+  typeof node.component === "string";
+
+// Referenced components are worded from operator values and may hold their
+// text, so they are spliced in as they are, never resolved again.
+const resolveReferencedContent = async (component, scope) => {
+  const nodes = await resolveRefs(component.contentRef, scope);
+
+  if (nodes === null) {
+    return [];
+  }
+
+  if (!Array.isArray(nodes) || !nodes.every(isComponentNode)) {
+    throw new Error(
+      `Reference "${component.contentRef}" must resolve to a list of components`,
+    );
+  }
+
+  return structuredClone(nodes);
+};
+
 const resolveContainer = (component, scope) =>
-  resolveComponentList(component.content, scope);
+  component.contentRef === undefined
+    ? resolveComponentList(component.content, scope)
+    : resolveReferencedContent(component, scope);
 
 const resolveComponentTreeNode = async (
   { components, ...component },

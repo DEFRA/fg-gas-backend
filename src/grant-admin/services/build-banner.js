@@ -66,11 +66,11 @@ const withTitle = (title) => (title ? { title } : {});
  * Grants with no banner are not configured for this page - 404 rather than leaving a
  * broken page for case worker.
  */
-export const buildBanner = async ({ claimsPage, applicationContext }) => {
-  const banner = claimsPage?.details?.banner;
+export const buildBanner = async ({ page, pageName, applicationContext }) => {
+  const banner = page?.details?.banner;
 
   if (!banner) {
-    throw Boom.notFound('Grant configures no "claims" page');
+    throw Boom.notFound(`Grant configures no "${pageName}" page`);
   }
 
   return {

@@ -2,6 +2,7 @@ import Boom from "@hapi/boom";
 import { AgreementLifecycle } from "../agreement-lifecycle.js";
 import { generateAgreementNumber } from "../agreement-number.js";
 import { requirePersistedAgreementState } from "../require-persisted-agreement-state.js";
+import { agreementNotEditable } from "../requirement-refusals.js";
 import { compileAgreementActionExecution } from "./compile-agreement-action-execution.js";
 import { compileAgreementCreation } from "./compile-agreement-creation.js";
 import { compileAgreementProcesses } from "./processes/agreement-process-runtime.js";
@@ -77,6 +78,36 @@ export class AgreementDefinition {
     }
 
     return { outputs };
+  }
+
+  isApplicantVisible(state) {
+    return new AgreementLifecycle(this.#definition).isApplicantVisible(state);
+  }
+
+  // Answered as if the agreement did not exist, so nothing leaks a draft.
+  assertApplicantVisible(state) {
+    if (!this.isApplicantVisible(state)) {
+      throw Boom.notFound("Agreement not found");
+    }
+  }
+
+  isRequirementsEditable(state) {
+    return new AgreementLifecycle(this.#definition).isRequirementsEditable(
+      state,
+    );
+  }
+
+  assertRequirementsCompleteIn(agreement, state) {
+    new AgreementLifecycle(this.#definition).assertRequirementsCompleteIn(
+      agreement,
+      state,
+    );
+  }
+
+  assertRequirementsEditable(state) {
+    if (!this.isRequirementsEditable(state)) {
+      throw agreementNotEditable(state);
+    }
   }
 
   resolveAction({ state, action }) {

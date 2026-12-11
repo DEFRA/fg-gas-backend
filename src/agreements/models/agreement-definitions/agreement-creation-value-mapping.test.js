@@ -32,7 +32,11 @@ const execution = {
 };
 
 const createAgreement = (definition, creationInput = input) =>
-  definition.createAgreement({ input: creationInput, execution });
+  definition.createAgreement({
+    input: creationInput,
+    execution,
+    requirementsDefinition: null,
+  });
 
 const input = {
   clientRef: "wmp-client-ref",

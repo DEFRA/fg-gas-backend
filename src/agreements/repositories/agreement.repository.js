@@ -10,25 +10,9 @@ const primaryReadOptions = (session) => ({
   readPreference: "primary",
 });
 
-const omitUndefinedProperties = (value) =>
-  Object.fromEntries(
-    Object.entries(value).filter(([, property]) => property !== undefined),
-  );
-
-const toCurrentDocument = (agreement) =>
-  omitUndefinedProperties({
-    _id: agreement.agreementNumber,
-    ...structuredClone(agreement),
-  });
-
-const toVersionDocument = (agreementVersion) => ({
-  agreementNumber: agreementVersion.agreementNumber,
-  version: agreementVersion.version,
-  snapshot: omitUndefinedProperties(structuredClone(agreementVersion.snapshot)),
-  versionedAt: agreementVersion.versionedAt,
-  ...(agreementVersion.actionExecution
-    ? { actionExecution: agreementVersion.actionExecution }
-    : {}),
+const toCurrentDocument = (agreement) => ({
+  _id: agreement.agreementNumber,
+  ...agreement.toDocument(),
 });
 
 export const findAgreementByNumber = async (agreementNumber, session) => {
@@ -36,7 +20,7 @@ export const findAgreementByNumber = async (agreementNumber, session) => {
     .collection(agreementsCollection)
     .findOne({ _id: agreementNumber }, primaryReadOptions(session));
 
-  return document ? new Agreement(document) : null;
+  return document ? Agreement.fromDocument(document) : null;
 };
 
 export const findAgreementBySourceIdentity = async (
@@ -47,7 +31,7 @@ export const findAgreementBySourceIdentity = async (
     .collection(agreementsCollection)
     .findOne({ code, clientRef }, { session });
 
-  return document ? new Agreement(document) : null;
+  return document ? Agreement.fromDocument(document) : null;
 };
 
 export const insertCurrentAgreement = async (agreement, session) =>
@@ -58,7 +42,7 @@ export const insertCurrentAgreement = async (agreement, session) =>
 export const insertAgreementVersion = async (agreementVersion, session) =>
   db
     .collection(versionsCollection)
-    .insertOne(toVersionDocument(agreementVersion), { session });
+    .insertOne(agreementVersion.toDocument(), { session });
 
 export const replaceCurrentAgreement = async (
   agreement,
@@ -86,5 +70,5 @@ export const findVersionByIdempotencyKey = async (
     primaryReadOptions(session),
   );
 
-  return document ? new AgreementVersion(document) : null;
+  return document ? AgreementVersion.fromDocument(document) : null;
 };

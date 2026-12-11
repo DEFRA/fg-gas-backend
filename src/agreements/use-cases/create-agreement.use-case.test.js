@@ -5,6 +5,7 @@ import { pmfAgreementDefinitionFixture } from "../../../test/fixtures/pmf-agreem
 import { saveEvents } from "../../events/index.js";
 import { withTransaction } from "../../common/with-transaction.js";
 import { AgreementDefinition } from "../models/agreement-definitions/agreement-definition.js";
+import { RequirementsDefinition } from "../models/requirement-definitions/requirements-definition.js";
 import {
   agreementsCollection,
   findAgreementBySourceIdentity,
@@ -14,11 +15,13 @@ import {
 } from "../repositories/agreement.repository.js";
 import { createAgreementUseCase } from "./create-agreement.use-case.js";
 import { loadAgreementDefinition } from "./load-agreement-definition.js";
+import { loadRequirementsDefinition } from "./load-requirements-definition.js";
 
 vi.mock("../../events/index.js");
 vi.mock("../../events/write-audit-event.js");
 vi.mock("../../common/with-transaction.js");
 vi.mock("./load-agreement-definition.js");
+vi.mock("./load-requirements-definition.js");
 vi.mock("../repositories/agreement.repository.js");
 
 const pmfDefinitionData = {
@@ -180,6 +183,7 @@ describe("createAgreementUseCase", () => {
     vi.setSystemTime(executedAt);
     vi.clearAllMocks();
     withTransaction.mockImplementation(async (callback) => callback(session));
+    loadRequirementsDefinition.mockResolvedValue(null);
     findAgreementBySourceIdentity.mockResolvedValue(null);
     loadAgreementDefinition.mockResolvedValue(createDefinition());
   });
@@ -629,5 +633,43 @@ describe("createAgreementUseCase", () => {
       "Agreement definition is unavailable",
     );
     expectNoPersistence();
+  });
+
+  it("persists the agreement with the requirements its grant version seeds", async () => {
+    loadRequirementsDefinition.mockResolvedValue(
+      new RequirementsDefinition({
+        code: "pigs-might-fly",
+        schemaVersion: 1,
+        configVersion: "1.2.0",
+        categories: [{ code: "WELFARE", label: "Welfare", order: 1 }],
+        templates: [
+          {
+            code: "PIG_WELFARE",
+            category: "WELFARE",
+            title: "Keep pigs well",
+            order: 1,
+            scope: { level: "action" },
+            mandatory: true,
+            includedByDefault: true,
+            components: [{ component: "paragraph", text: "Keep pigs well." }],
+          },
+        ],
+      }),
+    );
+
+    const agreement = await createAgreementUseCase(command.data);
+
+    expect(loadRequirementsDefinition).toHaveBeenCalledWith({
+      code: "pigs-might-fly",
+      configVersion: "1.2.0",
+      resolution: "exact",
+    });
+    expect(agreement.requirements).toEqual([
+      expect.objectContaining({ templateCode: "PIG_WELFARE" }),
+    ]);
+    expect(insertCurrentAgreement).toHaveBeenCalledWith(
+      expect.objectContaining({ requirements: agreement.requirements }),
+      session,
+    );
   });
 });

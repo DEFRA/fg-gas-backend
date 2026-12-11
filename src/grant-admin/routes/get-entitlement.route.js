@@ -60,7 +60,11 @@ export const getEntitlementRoute = {
 
     return buildEntitlementView({
       ...overview,
-      banner: await buildBanner(overview),
+      banner: await buildBanner({
+        page: overview.claimsPage,
+        pageName: "claims",
+        applicationContext: overview.applicationContext,
+      }),
       claimableEntitlements,
       claims,
       claimPayments,

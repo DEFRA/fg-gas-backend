@@ -19,6 +19,9 @@ export class UpdateAgreementStatusCommand extends CloudEvent {
         code: command.code,
         status: command.status,
         agreementNumber: command.agreementNumber,
+        ...(command.reportIfNotReady && {
+          reportIfNotReady: true,
+        }),
       },
       `${command.clientRef}-${command.code}`,
     );

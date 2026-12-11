@@ -35,6 +35,7 @@ let replSet;
 let mongoClient;
 let db;
 let Payment;
+let Agreement;
 let AgreementPaymentRequestedEvent;
 let handleAgreementPaymentRequested;
 
@@ -46,6 +47,7 @@ beforeAll(async () => {
 
   ({ mongoClient, db } = await import("../../common/mongo-client.js"));
   ({ Payment } = await import("../models/payment.js"));
+  ({ Agreement } = await import("../../agreements/models/agreement.js"));
   ({ AgreementPaymentRequestedEvent } =
     await import("../../agreements/events/agreement-payment-requested.event.js"));
   ({ handleAgreementPaymentRequested } =
@@ -95,7 +97,7 @@ afterAll(async () => {
 
 const request = (overrides = {}) => ({
   event: new AgreementPaymentRequestedEvent({
-    agreement: { ...agreement, ...overrides },
+    agreement: new Agreement({ ...agreement, ...overrides }),
     executedAt: "2026-08-06T10:15:00.000Z",
   }),
 });

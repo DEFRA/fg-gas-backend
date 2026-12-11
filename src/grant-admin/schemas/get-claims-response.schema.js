@@ -21,7 +21,7 @@ const bannerField = Joi.object({
 // A field whose reference could not be resolved is left out rather than shown
 // empty. The banner itself is always present: a grant that configures none has
 // no claims page, which is answered with a 404.
-const banner = Joi.object({
+export const bannerSchema = Joi.object({
   title: bannerField.optional(),
   summary: Joi.object().pattern(Joi.string(), bannerField).optional(),
 }).label("ClaimsPageBanner");
@@ -90,7 +90,8 @@ const requiredRolesSchema = Joi.object({
 // What every Claims-page read answers with. The submitted Claims belong to the
 // list page alone; the entitlement-creation view does not show them.
 export const applicationClaimsSchema = Joi.object({
-  banner: banner.required(),
+  banner: bannerSchema.required(),
+  availableTabs: Joi.array().items(Joi.string()).required(),
   availableEntitlements,
   claimableEntitlements: Joi.array().items(claimableEntitlement).required(),
   claimsRequiredRoles: requiredRolesSchema.required(),

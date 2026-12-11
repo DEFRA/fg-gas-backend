@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agreementValueSchema } from "../schemas/agreement-value.schema.js";
 import { Agreement } from "./agreement.js";
+import { AgreementLifecycle } from "./agreement-lifecycle.js";
 import {
   materialiseCreationIdentities,
   reconcileTransitionIdentities,
@@ -192,15 +193,18 @@ describe("Agreement identity materialisation", () => {
       version: 1,
     });
     const withoutIdentities = agreement.transition({
-      target: "offered",
+      lifecycle: new AgreementLifecycle(),
+      actionName: "accept",
       transitionedAt: "2026-11-01T00:00:00.000Z",
       values: reconcileTransitionIdentities(agreement, {
-        application: {},
+        application: agreement.application,
         actions: [],
         items: [],
       }),
     });
-    const reloadedAgreement = new Agreement(structuredClone(withoutIdentities));
+    const reloadedAgreement = Agreement.fromDocument(
+      withoutIdentities.toDocument(),
+    );
     const withNewIdentities = reconcileTransitionIdentities(
       reloadedAgreement,
       creationCandidate(),

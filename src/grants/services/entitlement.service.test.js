@@ -163,6 +163,7 @@ describe("EntitlementService", () => {
       claimsPage: grant.pages.claims,
       claimsRequiredRoles: null,
       access: "full",
+      availableTabs: ["claims"],
     });
   });
 

@@ -69,6 +69,8 @@ const stores = {
   grant: storeGrant,
   agreement: (file, session) => storeDefinition("agreement", file, session),
   payment: (file, session) => storeDefinition("payment", file, session),
+  requirements: (file, session) =>
+    storeDefinition("requirements", file, session),
 };
 
 const readFile = async ({ grantCode, version, file }) => {

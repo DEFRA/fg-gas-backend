@@ -734,3 +734,84 @@ describe("resolveComponents containers and templates", () => {
     );
   });
 });
+
+describe("resolveComponents referenced content", () => {
+  const container = {
+    component: "component-container",
+    contentRef: "$.agreement.requirementComponents",
+  };
+
+  it("splices referenced components in without resolving them again", async () => {
+    const stored = [
+      { component: "paragraph", text: "Keep $.agreement.agreementNumber" },
+      { component: "paragraph", text: "jsonata:$.agreement.state" },
+      {
+        component: "unordered-list",
+        items: [{ component: "text", text: "@.code" }],
+      },
+    ];
+
+    const result = await resolveComponents(
+      [container, { component: "paragraph", text: "$.agreement.state" }],
+      {
+        agreement: {
+          agreementNumber: "TST900000001",
+          state: "offered",
+          requirementComponents: stored,
+        },
+      },
+    );
+
+    expect(result).toEqual([
+      ...stored,
+      { component: "paragraph", text: "offered" },
+    ]);
+  });
+
+  it("answers copies, leaving the referenced components untouched", async () => {
+    const stored = [{ component: "paragraph", text: "Stored" }];
+
+    const [paragraph] = await resolveComponents([container], {
+      agreement: { requirementComponents: stored },
+    });
+    paragraph.text = "Changed";
+
+    expect(stored).toEqual([{ component: "paragraph", text: "Stored" }]);
+  });
+
+  it("resolves a null reference to no components", async () => {
+    await expect(
+      resolveComponents([container], {
+        agreement: { requirementComponents: null },
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it("honours a condition on a referencing container", async () => {
+    await expect(
+      resolveComponents(
+        [{ ...container, condition: "jsonata:$.agreement.state = 'draft'" }],
+        {
+          agreement: {
+            state: "offered",
+            requirementComponents: [{ component: "paragraph", text: "Hidden" }],
+          },
+        },
+      ),
+    ).resolves.toEqual([]);
+  });
+
+  it.each([
+    ["an object", { component: "paragraph", text: "Not a list" }],
+    ["a list holding a non-string component", [{ component: 1 }]],
+    ["a list holding null", [null]],
+  ])("fails when the reference resolves to %s", async (_, value) => {
+    await expect(
+      resolveComponents([container], {
+        agreement: { requirementComponents: value },
+      }),
+    ).rejects.toThrow(
+      'Reference "$.agreement.requirementComponents" must resolve to a list of components',
+    );
+  });
+});
