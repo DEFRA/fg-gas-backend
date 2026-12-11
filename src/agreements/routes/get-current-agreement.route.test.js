@@ -58,7 +58,7 @@ describe("Current Agreement route", () => {
     });
   });
 
-  it("finds a frps-private-beta Agreement for a farm-payments caller (FGP-1706)", async () => {
+  it("looks up a farm-payments caller under the frps-private-beta grant code (FGP-1706)", async () => {
     const server = hapi.server();
     server.route(getCurrentAgreementRoute);
     getCurrentAgreementPageModelUseCase.mockResolvedValue({
