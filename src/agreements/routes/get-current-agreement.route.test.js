@@ -58,6 +58,45 @@ describe("Current Agreement route", () => {
     });
   });
 
+  it("looks up a farm-payments caller under the frps-private-beta grant code (FGP-1706)", async () => {
+    const server = hapi.server();
+    server.route(getCurrentAgreementRoute);
+    getCurrentAgreementPageModelUseCase.mockResolvedValue({
+      agreement: { agreementNumber: "FPTT123", version: 1 },
+      pageModel: {
+        agreement: {
+          agreementNumber: "FPTT123",
+          code: "frps-private-beta",
+          clientRef: "client",
+          identifiers: { sbi: "900000012" },
+          state: "offered",
+          version: 1,
+        },
+        page: { name: "offered", title: "Review your agreement offer" },
+        components: [],
+      },
+      etag: '"FPTT123:1:1.0.0"',
+    });
+
+    const response = await server.inject({
+      method: "GET",
+      url: "/agreements/current",
+      headers: {
+        "x-agreement-code": "farm-payments",
+        "x-agreement-client-ref": "client",
+        "x-agreement-sbi": "900000012",
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(getCurrentAgreementPageModelUseCase).toHaveBeenCalledWith({
+      code: "frps-private-beta",
+      clientRef: "client",
+      sbi: "900000012",
+      mode: "view",
+    });
+  });
+
   it("requires the Agreement identity headers", async () => {
     const server = hapi.server();
     server.route(getCurrentAgreementRoute);

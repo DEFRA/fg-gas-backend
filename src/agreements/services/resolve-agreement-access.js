@@ -9,16 +9,24 @@ import { config } from "../../common/config.js";
 // enforcement is off (warn-only rollout), or no verified token is present, the
 // x-agreement-* headers are used as before for backwards compatibility.
 
+// FGP-1706: grants-ui sends its form slug `farm-payments` as the caller's grant
+// code; GAS stores these Agreements as `frps-private-beta`. Same mapping as
+// grants-ui's mapFarmPaymentsGrantCode. Remove once grants-ui sends the GAS code.
+const CALLER_GRANT_CODE_ALIASES = new Map([
+  ["farm-payments", "frps-private-beta"],
+]);
+const toGasGrantCode = (code) => CALLER_GRANT_CODE_ALIASES.get(code) ?? code;
+
 const accessFromToken = (payload = {}) => ({
   source: payload.source,
-  code: payload.grantCode,
+  code: toGasGrantCode(payload.grantCode),
   sbi: payload.sbi,
   clientRef: payload.clientRef,
 });
 
 const accessFromHeaders = (headers) => ({
   source: headers["x-agreement-source"],
-  code: headers["x-agreement-code"],
+  code: toGasGrantCode(headers["x-agreement-code"]),
   sbi: headers["x-agreement-sbi"],
   clientRef: headers["x-agreement-client-ref"],
 });
