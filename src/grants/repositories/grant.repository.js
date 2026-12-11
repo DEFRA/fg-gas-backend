@@ -75,12 +75,6 @@ export const findByCode = async (code, version) => {
   return result && toGrant(result);
 };
 
-export const saveFromDefinition = async (grantDefinition, version) => {
-  const grant = new Grant({ ...grantDefinition, version });
-  await save(grant);
-  return grant;
-};
-
 export const findStoredVersions = async (code, versions, session) => {
   const documents = await db
     .collection(collection)

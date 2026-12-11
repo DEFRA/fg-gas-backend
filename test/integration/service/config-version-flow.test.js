@@ -55,7 +55,6 @@ const uploadDefinitions = () =>
       "woodland/1.2.7/gas/gas.json",
       "woodland/1.2.8/gas/gas.json",
       "woodland/2.0.0/gas/gas.json",
-      "farm-payments/1.2.6/gas/gas.json",
     ].map((key) => put(key, grantDefinition)),
     put("woodland/1.2.9/gas/gas.json", {
       ...grantDefinition,
@@ -68,10 +67,6 @@ const uploadDefinitions = () =>
     put("woodland/1.2.5/gas/agreement.json", {
       ...agreementDefinition,
       code: "woodland",
-    }),
-    put("farm-payments/1.2.6/gas/agreement.json", {
-      ...agreementDefinition,
-      code: "frps-private-beta",
     }),
     put("woodland/1.2.7/gas/payment.json", paymentDefinition),
     put("woodland/1.2.8/gas/payment.json", {
@@ -239,33 +234,6 @@ describe("config broker message flow", () => {
       s3Key: "woodland/1.2.5/gas/agreement.json",
     });
     expect(doc.worstFetchStatus).toBe(FetchStatus.Pending);
-  });
-
-  it("stores the publishing grant's paths for an aliased release", async () => {
-    await processConfigVersionUseCase({
-      grantCode: "frps-private-beta",
-      version: "1.2.6",
-      status: "active",
-      s3Bucket: BUCKET,
-      manifest: [
-        "farm-payments/1.2.6/gas/gas.json",
-        "farm-payments/1.2.6/gas/agreement.json",
-        "farm-payments/1.2.6/metadata.json",
-      ],
-    });
-
-    const doc = await configVersionsCol.findOne({
-      grantCode: "frps-private-beta",
-      version: "1.2.6",
-    });
-    expect(doc.definitions.grant.s3Key).toBe(
-      "farm-payments/1.2.6/gas/gas.json",
-    );
-    expect(doc.s3Key).toBeUndefined();
-    expect(doc.definitions.agreement).toMatchObject({
-      s3Key: "farm-payments/1.2.6/gas/agreement.json",
-      fetchStatus: FetchStatus.Pending,
-    });
   });
 
   it("should reject a config version with invalid semver and create no record", async () => {

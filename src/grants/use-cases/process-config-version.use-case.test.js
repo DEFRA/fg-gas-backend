@@ -2,6 +2,7 @@ import Boom from "@hapi/boom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { logger } from "../../common/logger.js";
 import { S3FetchError } from "../../common/s3-client.js";
+import { Grant } from "../models/grant.js";
 import { processConfigVersionUseCase } from "./process-config-version.use-case.js";
 
 const { mockConfig } = vi.hoisted(() => {
@@ -18,22 +19,42 @@ vi.mock("../../common/config.js", () => ({
 
 vi.mock("../../common/logger.js");
 
+const grantDefinition = { code: "woodland" };
+const mockFetchConfigFile = vi.fn();
+vi.mock("../../common/s3-client.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchConfigFile: (...args) => mockFetchConfigFile(...args),
+}));
+
 const mockUpsert = vi.fn();
 vi.mock("../repositories/config-version.repository.js", () => ({
   upsert: (...args) => mockUpsert(...args),
 }));
 
 const mockValidateConfigDefinitions = vi.fn();
+const mockValidateGrantDefinition = vi.fn();
 vi.mock("./validate-config-definitions.js", () => ({
   validateConfigDefinitions: (...args) =>
     mockValidateConfigDefinitions(...args),
+  validateGrantDefinition: (...args) => mockValidateGrantDefinition(...args),
 }));
+
+const buildGrant = ({ definition, version }) =>
+  new Grant({
+    metadata: { description: "test", startDate: "2026-01-01" },
+    actions: [],
+    phases: [],
+    ...definition,
+    version,
+  });
 
 describe("processConfigVersionUseCase", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUpsert.mockResolvedValue({ upsertedCount: 1 });
     mockValidateConfigDefinitions.mockResolvedValue(undefined);
+    mockFetchConfigFile.mockResolvedValue(grantDefinition);
+    mockValidateGrantDefinition.mockImplementation(buildGrant);
     mockConfig.configBroker.variant = "";
   });
 
@@ -259,8 +280,11 @@ describe("processConfigVersionUseCase", () => {
           "woodland/1.2.3/gas/payment.json",
         ],
       });
+      expect(mockFetchConfigFile).toHaveBeenCalledWith(
+        "configs-bucket",
+        "woodland/1.2.3/gas/gas.next.json",
+      );
       expect(mockValidateConfigDefinitions.mock.calls[0][0].s3Keys).toEqual({
-        grant: "woodland/1.2.3/gas/gas.next.json",
         agreement: "woodland/1.2.3/gas/agreement.json",
         payment: "woodland/1.2.3/gas/payment.json",
       });
@@ -285,7 +309,6 @@ describe("processConfigVersionUseCase", () => {
       });
 
       expect(mockValidateConfigDefinitions.mock.calls[0][0].s3Keys).toEqual({
-        grant: "woodland/1.2.3/gas/gas.json",
         agreement: "woodland/1.2.3/gas/agreement.json",
         payment: "woodland/1.2.3/gas/payment.json",
       });
@@ -318,7 +341,8 @@ describe("processConfigVersionUseCase", () => {
       ).rejects.toThrow("invalid selected variant");
 
       expect(mockValidateConfigDefinitions).toHaveBeenCalledTimes(1);
-      expect(mockValidateConfigDefinitions.mock.calls[0][0].s3Keys.grant).toBe(
+      expect(mockFetchConfigFile).toHaveBeenCalledWith(
+        "configs-bucket",
         "woodland/1.2.3/gas/gas.next.json",
       );
       expect(mockUpsert).not.toHaveBeenCalled();
@@ -385,12 +409,21 @@ describe("processConfigVersionUseCase", () => {
         "woodland/1.2.3/gas/payment.json",
       ]);
 
+      expect(mockFetchConfigFile).toHaveBeenCalledOnce();
+      expect(mockFetchConfigFile).toHaveBeenCalledWith(
+        "configs-bucket",
+        "woodland/1.2.3/gas/gas.json",
+      );
+      expect(mockValidateGrantDefinition).toHaveBeenCalledWith({
+        definition: grantDefinition,
+        grantCode: "woodland",
+        version: "1.2.3",
+      });
       expect(mockValidateConfigDefinitions).toHaveBeenCalledWith({
         grantCode: "woodland",
         version: "1.2.3",
         s3Bucket: "configs-bucket",
         s3Keys: {
-          grant: "woodland/1.2.3/gas/gas.json",
           agreement: "woodland/1.2.3/gas/agreement.json",
           payment: "woodland/1.2.3/gas/payment.json",
         },
@@ -401,7 +434,6 @@ describe("processConfigVersionUseCase", () => {
       await process(["woodland/1.2.3/gas/gas.json"]);
 
       expect(mockValidateConfigDefinitions.mock.calls[0][0].s3Keys).toEqual({
-        grant: "woodland/1.2.3/gas/gas.json",
         agreement: null,
         payment: null,
       });
@@ -449,6 +481,47 @@ describe("processConfigVersionUseCase", () => {
         expect.stringContaining("Skipping config version: woodland@1.2.3"),
       );
       expect(mockValidateConfigDefinitions).not.toHaveBeenCalled();
+      expect(mockUpsert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a definition for another code", () => {
+    const processFolderRelease = () =>
+      processConfigVersionUseCase({
+        grantCode: "farm-payments",
+        version: "1.2.3",
+        status: "active",
+        s3Bucket: "configs-bucket",
+        manifest: [
+          "farm-payments/1.2.3/gas/gas.json",
+          "farm-payments/1.2.3/gas/agreement.json",
+        ],
+      });
+
+    it("warns and skips the version", async () => {
+      mockFetchConfigFile.mockResolvedValue({ code: "frps-private-beta" });
+
+      await expect(processFolderRelease()).resolves.toBeUndefined();
+
+      expect(logger.warn).toHaveBeenCalledWith(
+        "Skipping config version: farm-payments@1.2.3 (definition is for frps-private-beta)",
+      );
+      expect(mockFetchConfigFile).toHaveBeenCalledOnce();
+      expect(mockValidateConfigDefinitions).not.toHaveBeenCalled();
+      expect(mockUpsert).not.toHaveBeenCalled();
+    });
+
+    // Only a grant definition that builds has a code to compare.
+    it("gives up on a grant definition with no code before comparing codes", async () => {
+      mockFetchConfigFile.mockResolvedValue({});
+      mockValidateGrantDefinition.mockImplementation(() => {
+        throw Boom.badImplementation('"code" is required');
+      });
+
+      const thrown = await processFolderRelease().catch((error) => error);
+
+      expect(thrown.retryable).toBe(false);
+      expect(logger.warn).not.toHaveBeenCalled();
       expect(mockUpsert).not.toHaveBeenCalled();
     });
   });

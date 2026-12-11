@@ -1,4 +1,6 @@
+import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { MongoClient } from "mongodb";
+import { readFileSync } from "node:fs";
 import { env } from "node:process";
 import {
   afterAll,
@@ -30,6 +32,7 @@ const { saveConfigVersionInboxMessageUseCase } =
   await import("../../../src/grants/use-cases/save-config-version-inbox-message.use-case.js");
 const { db: serviceDb } = await import("../../../src/common/mongo-client.js");
 const { config } = await import("../../../src/common/config.js");
+const { logger } = await import("../../../src/common/logger.js");
 
 // The bucket the compose stack seeds, and a version whose definitions are already in it.
 const BUCKET = "config-broker-local";
@@ -194,6 +197,80 @@ describe("config broker inbox flow", () => {
 
     expect(doc.status).toBe(InboxStatus.DEAD_LETTER);
     expect(doc.lastError.message).toContain("has no bucket");
+    await expect(configVersions.countDocuments({})).resolves.toBe(0);
+  });
+
+  // The broker publishes a release under its folder name and again under each name in its
+  // alias list, all pointing at the same files. Only the one the definition's code names
+  // is recorded.
+  it("completes an event whose grant code is not the definition's and records nothing", async () => {
+    const warn = vi.spyOn(logger, "warn");
+
+    await saveEvent("msg-other-code", manifest, {
+      grant: { StringValue: "pigs-folder", DataType: "String" },
+    });
+
+    const doc = await handleOne();
+
+    expect(doc.status).toBe("COMPLETED");
+    expect(doc.completionAttempts).toBe(0);
+    await expect(configVersions.countDocuments({})).resolves.toBe(0);
+    expect(warn).toHaveBeenCalledWith(
+      `Skipping config version: pigs-folder@${VERSION} (definition is for ${GRANT})`,
+    );
+  });
+
+  it("gives up on a release whose definition fails another check", async () => {
+    await saveEvent(
+      "msg-bad-agreement",
+      [
+        "woodland/1.39.1/gas/gas.json",
+        `${GRANT}/${VERSION}/gas/agreement.json`,
+      ],
+      {
+        grant: { StringValue: "woodland", DataType: "String" },
+        version: { StringValue: "1.39.1", DataType: "String" },
+      },
+    );
+
+    const doc = await handleOne();
+
+    expect(doc.status).toBe(InboxStatus.DEAD_LETTER);
+    expect(doc.lastError.message).toContain('does not match "woodland"');
+    await expect(configVersions.countDocuments({})).resolves.toBe(0);
+  });
+
+  it("gives up on a release whose grant definition has no code", async () => {
+    const { code, ...withoutCode } = JSON.parse(
+      readFileSync(
+        new URL(
+          `../../../compose/seed/${GRANT}/${VERSION}/gas/gas.json`,
+          import.meta.url,
+        ),
+      ),
+    );
+    const key = `${GRANT}/9.0.0/gas/gas.json`;
+    await new S3Client({
+      region: config.region,
+      endpoint: config.awsEndpointUrl,
+      forcePathStyle: true,
+    }).send(
+      new PutObjectCommand({
+        Bucket: BUCKET,
+        Key: key,
+        Body: JSON.stringify(withoutCode),
+        ContentType: "application/json",
+      }),
+    );
+    await saveEvent("msg-no-code", [key], {
+      version: { StringValue: "9.0.0", DataType: "String" },
+    });
+
+    const doc = await handleOne();
+
+    expect(code).toBe(GRANT);
+    expect(doc.status).toBe(InboxStatus.DEAD_LETTER);
+    expect(doc.lastError.message).toContain('"code" is required');
     await expect(configVersions.countDocuments({})).resolves.toBe(0);
   });
 });
