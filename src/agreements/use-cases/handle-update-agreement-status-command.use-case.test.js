@@ -145,7 +145,10 @@ describe("handleUpdateAgreementStatusCommandUseCase", () => {
     ).resolves.toBeUndefined();
 
     expect(commitAgreementAction).not.toHaveBeenCalled();
-    expect(logger.warn).toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.any(InvalidAgreementTransitionError),
+      "Rejected Agreement status withdrawn for PMF123456789 in state accepted",
+    );
     expect(writeAuditEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         status: "failure",
@@ -158,10 +161,39 @@ describe("handleUpdateAgreementStatusCommandUseCase", () => {
     );
   });
 
-  it("acknowledges a lost concurrent transition without retry", async () => {
-    const action = { transition: { action: "withdraw" } };
+  it("acknowledges a request for the state the agreement is already in", async () => {
     const agreementDefinition = {
-      resolveActionForStatus: vi.fn().mockReturnValue(action),
+      resolveActionForStatus: vi.fn(() => {
+        throw new InvalidAgreementTransitionError({
+          from: "offered",
+          action: "transition to offered",
+          availableActions: ["accept"],
+        });
+      }),
+    };
+    loadCurrentAgreementContext.mockResolvedValue({
+      agreement,
+      agreementDefinition,
+    });
+
+    await expect(
+      handleUpdateAgreementStatusCommandUseCase({
+        id: "offer-command-id",
+        data: { ...command.data, status: "offered" },
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      "Agreement PMF123456789 is already offered; status command offer-command-id changes nothing",
+    );
+  });
+
+  const lostRaceSetup = () => {
+    const agreementDefinition = {
+      resolveActionForStatus: vi
+        .fn()
+        .mockReturnValue({ transition: { action: "withdraw" } }),
       executeAction: vi.fn().mockResolvedValue({
         agreement,
         commitOperations: [],
@@ -175,14 +207,55 @@ describe("handleUpdateAgreementStatusCommandUseCase", () => {
       "Agreement version is stale",
     );
     concurrencyLoss.data = { agreementActionConcurrencyLoss: true };
+
+    return concurrencyLoss;
+  };
+
+  it("retries a transition that lost a concurrent update, against the agreement reloaded", async () => {
+    const concurrencyLoss = lostRaceSetup();
+    commitAgreementAction
+      .mockRejectedValueOnce(concurrencyLoss)
+      .mockResolvedValueOnce({ location: "/agreements/current" });
+
+    await expect(
+      handleUpdateAgreementStatusCommandUseCase(command),
+    ).resolves.toEqual({ location: "/agreements/current" });
+
+    expect(loadCurrentAgreementContext).toHaveBeenCalledTimes(2);
+    expect(commitAgreementAction).toHaveBeenCalledTimes(2);
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it("audits and fails a transition that keeps losing concurrent updates", async () => {
+    const concurrencyLoss = lostRaceSetup();
     commitAgreementAction.mockRejectedValue(concurrencyLoss);
 
     await expect(
       handleUpdateAgreementStatusCommandUseCase(command),
-    ).resolves.toBeUndefined();
+    ).rejects.toBe(concurrencyLoss);
 
-    expect(logger.warn).toHaveBeenCalled();
-    expect(writeAuditEvent).not.toHaveBeenCalled();
+    expect(commitAgreementAction).toHaveBeenCalledTimes(3);
+    expect(writeAuditEvent).toHaveBeenCalledTimes(1);
+    expect(writeAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "failure" }),
+      null,
+    );
+  });
+
+  it("fails a stale-version refusal so the command is retried, never treating it as handled", async () => {
+    lostRaceSetup();
+    const stale = Boom.preconditionFailed("Agreement version is stale");
+    commitAgreementAction.mockRejectedValue(stale);
+
+    await expect(
+      handleUpdateAgreementStatusCommandUseCase(command),
+    ).rejects.toBe(stale);
+
+    expect(commitAgreementAction).toHaveBeenCalledTimes(1);
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(logger.info).not.toHaveBeenCalledWith(
+      expect.stringContaining("changes nothing"),
+    );
   });
 
   it("rethrows infrastructure failures for retry", async () => {

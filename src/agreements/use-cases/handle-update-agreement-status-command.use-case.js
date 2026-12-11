@@ -56,21 +56,69 @@ const executeStatusTransition = async ({
   });
 };
 
-const preconditionFailedStatusCode = 412;
-
-const isRejectedTransition = (error) =>
-  error instanceof InvalidAgreementTransitionError ||
-  (error.isBoom && error.output.statusCode === preconditionFailedStatusCode);
-
 const reportRejectedTransition = (error, command, agreement) => {
-  if (!isRejectedTransition(error)) {
+  if (!(error instanceof InvalidAgreementTransitionError)) {
     throw error;
   }
+  if (agreement.state === command.data.status) {
+    logger.info(
+      `Agreement ${agreement.agreementNumber} is already ${agreement.state}; status command ${command.id} changes nothing`,
+    );
+    return;
+  }
 
-  logger.warn(
+  logger.error(
     error,
     `Rejected Agreement status ${command.data.status} for ${agreement.agreementNumber} in state ${agreement.state}`,
   );
+};
+
+const MAX_STATUS_ATTEMPTS = 3;
+
+const recordFailure = (command, agreement, attempt, error) =>
+  recordAgreementActionFailure({
+    actionName: attempt.actionName,
+    current: agreement,
+    attempted: { state: attempt.state },
+    error,
+    idempotencyKey: command.id,
+  });
+
+// Another change to the agreement can win the version race. The command is
+// then tried again against the agreement as it now is; once that keeps failing
+// it is audited and fails the command, so it is retried and, in the end,
+// dead-lettered.
+const executeWithRetry = async (command) => {
+  for (let attempt = 1; ; attempt++) {
+    const { agreement, agreementDefinition } =
+      await loadCurrentAgreementContext({
+        agreementNumber: command.data.agreementNumber,
+      });
+    const tried = {
+      actionName: command.data.status,
+      state: command.data.status,
+    };
+
+    try {
+      return await executeStatusTransition({
+        command,
+        agreement,
+        definition: agreementDefinition,
+        attempt: tried,
+      });
+    } catch (error) {
+      if (
+        !isAgreementActionConcurrencyLoss(error) ||
+        attempt === MAX_STATUS_ATTEMPTS
+      ) {
+        await recordFailure(command, agreement, tried, error);
+        return reportRejectedTransition(error, command, agreement);
+      }
+      logger.info(
+        `Agreement status ${command.data.status} for ${agreement.agreementNumber} lost a concurrent update; retrying (attempt ${attempt})`,
+      );
+    }
+  }
 };
 
 export const handleUpdateAgreementStatusCommandUseCase = async (command) => {
@@ -79,31 +127,5 @@ export const handleUpdateAgreementStatusCommandUseCase = async (command) => {
     return completed;
   }
 
-  const { agreement, agreementDefinition } = await loadCurrentAgreementContext({
-    agreementNumber: command.data.agreementNumber,
-  });
-
-  const attempt = {
-    actionName: command.data.status,
-    state: command.data.status,
-  };
-  try {
-    return await executeStatusTransition({
-      command,
-      agreement,
-      definition: agreementDefinition,
-      attempt,
-    });
-  } catch (error) {
-    if (!isAgreementActionConcurrencyLoss(error)) {
-      await recordAgreementActionFailure({
-        actionName: attempt.actionName,
-        current: agreement,
-        attempted: { state: attempt.state },
-        error,
-        idempotencyKey: command.id,
-      });
-    }
-    return reportRejectedTransition(error, command, agreement);
-  }
+  return executeWithRetry(command);
 };
