@@ -84,8 +84,47 @@ const brackets = (tokens) => {
     : null;
 };
 
-const isSource = (token, sources) =>
-  token?.k === "word" && sources.includes(token.v);
+// A source is named `db.<namespace>.<name>`, the namespace and the name
+// each one word: the name is the fifth token, and the first call follows it.
+const SOURCE_AT = 4;
+
+const startsASource = (sources, prefix) =>
+  sources.some((name) => name.startsWith(`${prefix}.`));
+
+// What the words so far make: a source's name, the start of one, or
+// neither.
+const stepOf = (sources, name) => {
+  if (sources.includes(name)) {
+    return "source";
+  }
+
+  return startsASource(sources, name) ? "on" : "wrong";
+};
+
+// Where the words after `db.` stop spelling a source's name, a word at a
+// time with a dot between, as the editor reads them; -1 where they spell one.
+const wrongAt = (tokens, sources) => {
+  let name = "";
+  let n = 2;
+
+  while (tokens[n]?.k === "word") {
+    name = name ? `${name}.${tokens[n].v}` : tokens[n].v;
+
+    const step = stepOf(sources, name);
+
+    if (step !== "on") {
+      return step === "source" ? -1 : n;
+    }
+
+    if (tokens[n + 1]?.k !== ".") {
+      return n + 1;
+    }
+
+    n += 2;
+  }
+
+  return n;
+};
 
 const HEAD = [
   [
@@ -97,8 +136,11 @@ const HEAD = [
     (tokens) => [tokens[1], OUTLINE_MESSAGES.dot],
   ],
   [
-    (tokens, sources) => !isSource(tokens[2], sources),
-    (tokens, sources) => [tokens[2], OUTLINE_MESSAGES.source(sources)],
+    (tokens, sources) => wrongAt(tokens, sources) !== -1,
+    (tokens, sources) => [
+      tokens[wrongAt(tokens, sources)],
+      OUTLINE_MESSAGES.source(sources),
+    ],
   ],
 ];
 
@@ -109,10 +151,10 @@ const head = (tokens, sources) => {
 };
 
 const isCall = (tokens, n) =>
-  tokens[n].k === "word" && tokens[n - 1]?.k === "." && n > 2;
+  tokens[n].k === "word" && tokens[n - 1]?.k === "." && n > SOURCE_AT;
 
 const callProblem = (tokens, n) => {
-  const first = tokens[n - 2] === tokens[2];
+  const first = tokens[n - 2] === tokens[SOURCE_AT];
   const known = first ? METHODS.has(tokens[n].v) : CHAINED.has(tokens[n].v);
 
   if (known) {
@@ -156,7 +198,8 @@ const firstProblem = (tokens, sources) =>
   lexical(tokens) ?? brackets(tokens) ?? head(tokens, sources) ?? walk(tokens);
 
 // The first shape problem of a query, as { message, at, end }, or null.
-// `sources` are the names a query may look in, in the vocabulary's order.
+// `sources` are the qualified names a query may look in
+// (`gas.applications`), in the vocabulary's order.
 export const outlineProblem = (text, allTokens, sources) => {
   const tokens = allTokens.filter(({ k }) => k !== "comment");
   const found = tokens.length

@@ -1,31 +1,9 @@
 import { describeSource } from "../../common/explore/describe.js";
-import { SOURCES } from "./language/allowlist.js";
-import { lex } from "./language/lex.js";
+import { qualifiedNameOf } from "./sources.js";
 
-// The sources Caseworking owns: refused with its failure when it didn't answer.
-export const CW_SOURCES = ["cases", "workflows"];
-
-const isWord = (token, word) => token?.k === "word" && token.v === word;
-
-const isKind = (token, kind) => token?.k === kind;
-
-const isHead = ([db, dot, name]) =>
-  isWord(db, "db") && isKind(dot, ".") && isKind(name, "word");
-
-// The source a query's text names, as `db.<source>` starts it, or null.
-const namedSourceOf = (text) => {
-  const tokens = lex(text).filter(({ k }) => k !== "comment");
-
-  return isHead(tokens) ? tokens[2].v : null;
-};
-
-// Whether a query's text may read a source of Caseworking's: one of its own,
-// or events, which reads its boxes too.
-export const readsCaseworking = (text) => {
-  const name = namedSourceOf(text);
-
-  return CW_SOURCES.includes(name) || name === "events";
-};
+// Whether a source's rows say where each was read, by the service and box
+// its boxes add, as events' do.
+export const addsBox = (source) => source.paths?.get("box")?.index === "box";
 
 // The most paths a source suggests, its own first.
 const MAX_PATHS = 2000;
@@ -54,32 +32,44 @@ const entryOf = (described, answers) => {
   return { ...described, paths };
 };
 
-const cwEntries = (cw) =>
-  cw
-    ? cw.sources.filter(
-        ({ name, service }) => service === "CW" && CW_SOURCES.includes(name),
-      )
-    : [];
+// A source GAS reads itself, named in its namespace; `local` is the name it
+// was registered by.
+const ownEntry = (source) => ({
+  ...describeSource(source),
+  name: qualifiedNameOf(source),
+  local: source.name,
+});
 
-// Every source a query may name, with the paths it suggests: GAS's own,
-// Caseworking's as it describes them, and the answer paths of each source
-// with answers. `answers` are the grants' question paths, relative to the
-// answers; `cw` is Caseworking's sources answer, or null with `cwFailure`
-// why not.
-export const buildVocabulary = ({ own, answers, cw, cwFailure }) => {
-  const sources = [
-    ...own.map((source) => entryOf(describeSource(source), answers)),
-    ...cwEntries(cw).map((source) => entryOf(source, answers)),
-  ];
+// A source of an owner's, named in the owner's namespace and owned by
+// it; `local` is the name GAS defines it by.
+const ownerEntry = (owner) => (source) => ({
+  ...source,
+  name: `${owner.id}.${source.name}`,
+  local: source.name,
+  service: owner.service,
+});
+
+const ownerEntries = ({ owner, sources }) => sources.map(ownerEntry(owner));
+
+// Every source a query may name, by its qualified name, with the paths it
+// suggests: GAS's own, then each owner's as GAS defines them, and the
+// answer paths of each source with answers. `answers` are the grants'
+// question paths, relative to the answers. `owners` holds each owner's
+// sources, in order: `{ owner, sources }`. `names` holds every name a
+// query may say, in order.
+export const buildVocabulary = ({ own, answers, owners = [] }) => {
+  const sources = [...own.map(ownEntry), ...owners.flatMap(ownerEntries)].map(
+    (source) => entryOf(source, answers),
+  );
 
   return {
     sources: new Map(sources.map((source) => [source.name, source])),
-    unavailable: new Map(cw ? [] : CW_SOURCES.map((name) => [name, cwFailure])),
+    names: sources.map((source) => source.name),
   };
 };
 
-const valuesOf = (values, { path, values: described }) => {
-  const known = values.get(path) ?? described;
+const valuesOf = (values, { path }) => {
+  const known = values.get(path);
 
   return known ? { values: known } : {};
 };
@@ -91,17 +81,11 @@ const publicPath = (values) => (entry) => ({
   ...valuesOf(values, entry),
 });
 
-const inOrder = (sources) =>
-  [...sources].sort(
-    (a, b) => SOURCES.indexOf(a.name) - SOURCES.indexOf(b.name),
-  );
-
-// The vocabulary as the editor reads it, its sources in the order a query
-// lists them.
-// `values` holds GAS's own sources' known values, by source and path;
-// Caseworking's come with its paths.
+// The vocabulary as the editor reads it, its sources by their qualified
+// names in the order a query lists them.
+// `values` holds every source's known values, by qualified name and path.
 export const publicVocabulary = (vocabulary, values) => ({
-  sources: inOrder(vocabulary.sources.values()).map(
+  sources: [...vocabulary.sources.values()].map(
     ({ name, label, time, paths }) => ({
       name,
       label,

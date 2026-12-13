@@ -65,7 +65,7 @@ describe("exploreQueryRoute", () => {
     exploreQueryUseCase.mockResolvedValue(ANSWER);
 
     const response = await post({
-      query: "db.applications.find()",
+      query: "db.gas.applications.find()",
       positions: null,
       limit: 10,
       csv: false,
@@ -76,7 +76,7 @@ describe("exploreQueryRoute", () => {
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(exploreQueryUseCase).toHaveBeenCalledWith({
       body: {
-        query: "db.applications.find()",
+        query: "db.gas.applications.find()",
         positions: null,
         limit: 10,
         csv: false,
@@ -108,7 +108,7 @@ describe("exploreQueryRoute", () => {
     exploreQueryUseCase.mockResolvedValue({ ok: true, source: "cases" });
 
     expect(
-      (await post({ query: "db.cases.find()", check: true })).result,
+      (await post({ query: "db.cw.cases.find()", check: true })).result,
     ).toEqual({
       ok: true,
       source: "cases",
@@ -129,7 +129,7 @@ describe("exploreQueryRoute", () => {
     exploreQueryUseCase.mockResolvedValue(joined);
 
     const response = await post({
-      query: "db.applications.find()",
+      query: "db.gas.applications.find()",
       windows: 2,
       vocabulary: true,
     });
@@ -150,7 +150,7 @@ describe("exploreQueryRoute", () => {
     });
 
     const response = await post({
-      query: "db.cases.find()",
+      query: "db.cw.cases.find()",
       check: true,
       vocabulary: true,
     });
@@ -183,7 +183,7 @@ describe("exploreQueryRoute", () => {
     exploreQueryUseCase.mockResolvedValue({ stream, vocabulary: null });
 
     const response = await post({
-      query: "db.applications.find()",
+      query: "db.gas.applications.find()",
       csv: true,
       documents: true,
       stream: true,
@@ -198,7 +198,10 @@ describe("exploreQueryRoute", () => {
     ["without csv", { documents: true, stream: true }],
     ["without documents", { csv: true, stream: true }],
   ])("refuses a stream %s", async (_, asked) => {
-    const response = await post({ query: "db.applications.find()", ...asked });
+    const response = await post({
+      query: "db.gas.applications.find()",
+      ...asked,
+    });
 
     expect(response.statusCode).toBe(400);
   });
@@ -210,7 +213,7 @@ describe("exploreQueryRoute", () => {
     exploreQueryUseCase.mockResolvedValue({ ok: true, source: "applications" });
 
     const response = await post({
-      query: "db.applications.find()",
+      query: "db.gas.applications.find()",
       show: { ...SHOW, at: [2, null], service: "CW", box: "inbox" },
     });
 
@@ -230,7 +233,7 @@ describe("exploreQueryRoute", () => {
     ["a box that isn't one", { ...SHOW, service: "GAS", box: "sent" }],
     ["a key it doesn't know", { ...SHOW, extra: 1 }],
   ])("refuses a Show it of %s", async (_, show) => {
-    const response = await post({ query: "db.applications.find()", show });
+    const response = await post({ query: "db.gas.applications.find()", show });
 
     expect(response.statusCode).toBe(400);
   });
@@ -243,7 +246,10 @@ describe("exploreQueryRoute", () => {
   ])("takes starts or documents on %s", async (_, asked) => {
     exploreQueryUseCase.mockResolvedValue({ ok: true, source: "applications" });
 
-    const response = await post({ query: "db.applications.find()", ...asked });
+    const response = await post({
+      query: "db.gas.applications.find()",
+      ...asked,
+    });
 
     expect(response.statusCode).toBe(200);
   });
@@ -260,14 +266,17 @@ describe("exploreQueryRoute", () => {
     ["documents on windows", { documents: true, windows: 2 }],
     ["documents on a CSV", { documents: true, csv: true }],
   ])("refuses %s", async (_, asked) => {
-    const response = await post({ query: "db.applications.find()", ...asked });
+    const response = await post({
+      query: "db.gas.applications.find()",
+      ...asked,
+    });
 
     expect(response.statusCode).toBe(400);
   });
 
   it("refuses a Show it beside a position to go on from", async () => {
     const response = await post({
-      query: "db.applications.find()",
+      query: "db.gas.applications.find()",
       show: SHOW,
       positions: "x",
     });
@@ -319,7 +328,7 @@ describe("exploreQueryRoute over a real socket", () => {
         }),
     );
 
-    const request = await send({ query: "db.applications.find()" });
+    const request = await send({ query: "db.gas.applications.find()" });
 
     await vi.waitFor(() => expect(exploreQueryUseCase).toHaveBeenCalled());
 
@@ -340,7 +349,7 @@ describe("exploreQueryRoute over a real socket", () => {
       return ANSWER;
     });
 
-    const request = await send({ query: "db.applications.find()" });
+    const request = await send({ query: "db.gas.applications.find()" });
 
     await new Promise((resolve) =>
       request.on("response", (res) => res.resume().on("end", resolve)),

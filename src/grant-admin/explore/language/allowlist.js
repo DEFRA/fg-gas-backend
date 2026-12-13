@@ -1,15 +1,6 @@
 // What a query may say, as tables: nothing outside them is ever read.
-// Maps, so no name an object inherits is ever one of them.
-
-export const SOURCES = [
-  "applications",
-  "cases",
-  "grants",
-  "workflows",
-  "events",
-  "agreements",
-  "payments",
-];
+// Maps, so no name an object inherits is ever one of them. The sources a
+// query may name are the vocabulary's.
 
 export const METHODS = new Map([
   ["find", { args: 2, chains: true }],

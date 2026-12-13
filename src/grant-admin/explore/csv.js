@@ -19,7 +19,7 @@ import {
 } from "../../common/explore/query-schema.js";
 import { refusalOf } from "../../common/explore/refusal.js";
 import { shownBy } from "./answer.js";
-import { partsOf } from "./federate.js";
+import { partsOf } from "./parts.js";
 import { CAPPED, readInTurn, skippedIn } from "./windows.js";
 
 // A CSV asked to read to the end has no target short of it: it ends when

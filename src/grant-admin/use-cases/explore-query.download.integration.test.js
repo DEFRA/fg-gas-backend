@@ -113,8 +113,6 @@ beforeEach(async () => {
     await import("../../../test/helpers/explore-sources.js");
   const { ownSources } = await import("../explore/sources.js");
   const { buildVocabulary } = await import("../explore/vocabulary.js");
-  const { cwExploreFailure } =
-    await import("../repositories/cw-explore.repository.js");
   const { loadExploreVocabulary } =
     await import("./load-explore-vocabulary.js");
   const { exploreVocabularyUseCase } =
@@ -125,8 +123,6 @@ beforeEach(async () => {
     buildVocabulary({
       own: ownSources(),
       answers: [],
-      cw: null,
-      cwFailure: cwExploreFailure("TIMED_OUT"),
     }),
   );
   exploreVocabularyUseCase.mockResolvedValue({ sources: [] });
@@ -141,8 +137,11 @@ afterAll(async () => {
 const WIDE = "{ a: '$note', b: '$note', c: '$note' }";
 
 describe.each([
-  ["a full read", `db.agreements.find({ state: 'offered' }, ${WIDE})`],
-  ["an exact read", `db.applications.find({ code: 'test-grant' }, ${WIDE})`],
+  ["a full read", `db.gas.agreements.find({ state: 'offered' }, ${WIDE})`],
+  [
+    "an exact read",
+    `db.gas.applications.find({ code: 'test-grant' }, ${WIDE})`,
+  ],
 ])("a download of %s past its cells allowance", (_, text) => {
   it.each([
     ["a CSV", { csv: true }],

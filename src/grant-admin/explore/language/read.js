@@ -503,13 +503,7 @@ const readCalls = (ctx, [first, ...rest]) => {
 
 // ── The query ──
 
-const sourceOf = (vocabulary, node) => {
-  if (vocabulary.sources.has(node.name)) {
-    return vocabulary.sources.get(node.name);
-  }
-
-  throw vocabulary.unavailable.get(node.name);
-};
+const sourceOf = (vocabulary, node) => vocabulary.sources.get(node.name);
 
 const checkCells = (ctx, columns, limit, tree) => {
   if (columns.length * limit > MAX_CELLS) {
@@ -545,7 +539,7 @@ const queryOf = (tree, vocabulary) => {
 
   const query = {
     v: QUERY_VERSION,
-    source: source.name,
+    source: source.local,
     mode: read.mode,
     columns: read.columns,
     where: read.where,
@@ -559,9 +553,9 @@ const queryOf = (tree, vocabulary) => {
   return { query, source, shape: shapeOf(ctx), spans: spansOf(ctx) };
 };
 
-// The literal tree and the vocabulary to the Query GAS and Caseworking run,
-// with where each test was written, or the first failure as
-// { message, at, end }. A source whose service didn't answer throws that
+// The literal tree and the vocabulary to the Query GAS and an owner run,
+// its source named as the service that owns it knows it, with where each
+// test was written, or the first failure as { message, at, end }. A source whose service didn't answer throws that
 // service's failure.
 export const readLiteral = (tree, vocabulary) => {
   try {

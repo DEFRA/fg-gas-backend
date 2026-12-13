@@ -23,20 +23,31 @@ import {
 import { compareRows } from "./merge.js";
 import { chargeWork, eachStep, freely, step } from "./meter.js";
 import { testsOf } from "./query-schema.js";
-import { readCollection } from "./read-only.js";
+import { isReadCut, isUnanswered, readCut, storeOf } from "./store.js";
 import { refusalOf, refuseQuery } from "./refusal.js";
 import { idOf, rowMaker, unwinder } from "./rows.js";
 
-const readCollectionOf = ({ bucket }) => readCollection(bucket.collection);
+// A box's collection, in the store its source reads.
+const readCollectionOf = (read) =>
+  storeOf(read).collection(read.bucket.collection);
 
 export const WINDOW = 5_000;
 export const SORT_CAP = 5_000;
+
+// The most records one window reads: its edge bounds it at WINDOW, and two
+// more say records were written into it since, so it ends at the last read.
+export const WINDOW_READ = WINDOW + 2;
 export const GROUP_CAP = SCAN_BUDGET;
 export const FULL_CAP = SCAN_BUDGET;
 
 // A server error may quote the filter, and with it a value asked for, so only
-// its code is passed on.
+// its code is passed on. A refusal, or a store's failure to answer a read at
+// all, is passed on as it is.
 export const readFailed = (error) => {
+  if (refusalOf(error) || isUnanswered(error)) {
+    throw error;
+  }
+
   if (error.code === MAX_TIME_MS_EXPIRED) {
     throw refuseQuery("TOO_SLOW");
   }
@@ -113,6 +124,7 @@ export const engineRead = (planned, cursor, meter) => ({
   plan: planned.plan,
   recheck: planned.recheck,
   deadline: meter.deadline,
+  store: planned.store,
 });
 
 const LENGTH_STEP = 20;
@@ -259,10 +271,16 @@ const endsAt = (found, context) =>
     ? { doc: found.lastRead, skipped: [] }
     : { doc: found.current, skipped: [context.skip(found.current)] };
 
+// Out of work, or an owner's answer cut at its byte cap after the last
+// record it sent (docs/explore-query-contract.md, section 4): either way the
+// window ends at the last record read.
+const isEndedEarly = (error) =>
+  refusalOf(error) === "TOO_COSTLY" || isReadCut(error);
+
 const endedEarly = (context, found, error) => {
   const { box } = context;
 
-  if (refusalOf(error) !== "TOO_COSTLY" || !found.current) {
+  if (!isEndedEarly(error) || !found.current) {
     throw error;
   }
 
@@ -295,7 +313,7 @@ export const readWindow = async (context, planned, query, meter) => {
     context.readers.readerOf,
     chargeTo(meter),
   );
-  const found = { rows: [], lastRead: null, current: null };
+  const found = { rows: [], lastRead: null, current: null, read: 0 };
   const { rows } = found;
   let last = null;
 
@@ -303,10 +321,11 @@ export const readWindow = async (context, planned, query, meter) => {
     await eachDoc(
       readCollectionOf(read).find(
         and([filterOf(read), ...keysetParts(read), ...withinEdge(read, edge)]),
-        options(read, { projection: context.projection }),
+        options(read, { projection: context.projection, limit: WINDOW_READ }),
       ),
       (doc, free) => {
         found.current = doc;
+        found.read += 1;
 
         if (tested(meter, test, doc, box, free)) {
           rows.push(context.make(doc, box));
@@ -323,6 +342,10 @@ export const readWindow = async (context, planned, query, meter) => {
     );
   } catch (error) {
     return endedEarly(context, found, error);
+  }
+
+  if (found.read === WINDOW_READ && rows.length < query.limit) {
+    return endedEarly(context, found, readCut());
   }
 
   const full = rows.length === query.limit;
@@ -361,7 +384,14 @@ const readSorted = async (read, context, query, meter) => {
     throw refuseQuery("TOO_MANY_TO_SORT");
   }
 
-  const docs = await findDocs(read, context).toArray().catch(readFailed);
+  const docs = await findDocs(read, context, { limit: SORT_CAP + 1 })
+    .toArray()
+    .catch(readFailed);
+
+  // Written since it was counted.
+  if (docs.length > SORT_CAP) {
+    throw refuseQuery("TOO_MANY_TO_SORT");
+  }
 
   return shaped(docs, context.make, context.box, meter, shapeCost(query));
 };

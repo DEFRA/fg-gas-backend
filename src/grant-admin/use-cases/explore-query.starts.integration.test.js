@@ -25,7 +25,7 @@ vi.mock("./explore-vocabulary.use-case.js");
 // Each start cut counts, so a test can run the clock out after the nth.
 const cut = vi.hoisted(() => ({ n: 0, after: Infinity }));
 
-vi.mock("../../common/explore/document-start.js", async (importOriginal) => {
+vi.mock("../../common/raw-bson/document-start.js", async (importOriginal) => {
   const actual = await importOriginal();
   const now = Date.now.bind(Date);
 
@@ -46,7 +46,7 @@ vi.mock("../../common/explore/document-start.js", async (importOriginal) => {
 const DATABASE = "explore_starts_scratch";
 const ACTOR_ID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
 const RECORDS = 40;
-const TEXT = "db.applications.find({ note: /n/ }, { clientRef: 1 })";
+const TEXT = "db.gas.applications.find({ note: /n/ }, { clientRef: 1 })";
 
 let replSet;
 let mongoClient;
@@ -101,8 +101,6 @@ beforeEach(async () => {
     await import("../../../test/helpers/explore-sources.js");
   const { ownSources } = await import("../explore/sources.js");
   const { buildVocabulary } = await import("../explore/vocabulary.js");
-  const { cwExploreFailure } =
-    await import("../repositories/cw-explore.repository.js");
   const { loadExploreVocabulary } =
     await import("./load-explore-vocabulary.js");
   const { exploreVocabularyUseCase } =
@@ -113,8 +111,6 @@ beforeEach(async () => {
     buildVocabulary({
       own: ownSources(),
       answers: [],
-      cw: null,
-      cwFailure: cwExploreFailure("TIMED_OUT"),
     }),
   );
   exploreVocabularyUseCase.mockResolvedValue({ sources: [] });

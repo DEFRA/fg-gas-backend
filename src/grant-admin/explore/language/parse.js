@@ -300,6 +300,10 @@ const treeOf = (text, tokens) => {
 
   read.take();
 
+  const namespace = read.take();
+
+  read.take();
+
   const source = read.take();
   const calls = [];
   const seen = new Set();
@@ -317,7 +321,11 @@ const treeOf = (text, tokens) => {
   }
 
   return {
-    source: { name: source.v, ...spanOf(source) },
+    source: {
+      name: `${namespace.v}.${source.v}`,
+      at: namespace.at,
+      end: source.end,
+    },
     calls,
     at: db.at,
     end: tokens.at(-1).end,

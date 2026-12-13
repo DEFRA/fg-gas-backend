@@ -84,3 +84,49 @@ describe("resolveAgreementAccess (FGP-1307)", () => {
     });
   });
 });
+
+describe("resolveAgreementAccess caller grant code alias (FGP-1706)", () => {
+  let savedEnforce;
+
+  beforeEach(() => {
+    savedEnforce = config.callerToken.enforce;
+  });
+
+  afterEach(() => {
+    config.callerToken.enforce = savedEnforce;
+  });
+
+  const fromToken = (grantCode) => {
+    config.callerToken.enforce = true;
+    return resolveAgreementAccess({
+      app: { callerToken: { verified: true, payload: { grantCode } } },
+      headers: {},
+    }).code;
+  };
+
+  const fromHeader = (code) => {
+    config.callerToken.enforce = false;
+    return resolveAgreementAccess({
+      app: {},
+      headers: code === undefined ? {} : { "x-agreement-code": code },
+    }).code;
+  };
+
+  it.each([
+    ["verified token", fromToken],
+    ["x-agreement-code header", fromHeader],
+  ])("maps farm-payments to frps-private-beta from the %s", (_, resolve) => {
+    expect(resolve("farm-payments")).toBe("frps-private-beta");
+  });
+
+  it.each([
+    ["verified token", fromToken],
+    ["x-agreement-code header", fromHeader],
+  ])("passes other codes through unchanged from the %s", (_, resolve) => {
+    expect(resolve("woodland")).toBe("woodland");
+    expect(resolve("pigs-might-fly")).toBe("pigs-might-fly");
+    expect(resolve("frps-private-beta")).toBe("frps-private-beta");
+    expect(resolve("constructor")).toBe("constructor");
+    expect(resolve(undefined)).toBeUndefined();
+  });
+});

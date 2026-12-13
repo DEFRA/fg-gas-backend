@@ -1,4 +1,5 @@
 import { MongoClient } from "mongodb";
+import { readFileSync } from "node:fs";
 import { env } from "node:process";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { wreck } from "../helpers/wreck.js";
@@ -9,6 +10,19 @@ const clientRef = "document-view-client";
 const sbi = "900000016";
 const configVersion = "1.0.1";
 const createdAt = "2026-07-15T12:00:00.000Z";
+// The test GAS container has no LAND_GRANTS_URL, so point the payment
+// calculation at LAND_DATA, which it does have. Viewing never calls it.
+const fpttAgreementDefinition = (() => {
+  const definition = JSON.parse(
+    readFileSync(
+      new URL("../fixtures/fptt-agreement-definition.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  definition.processDefinitions.CALCULATE_FPTT_PAYMENT.endpoint.service =
+    "LAND_DATA";
+  return definition;
+})();
 
 const agreement = {
   _id: agreementNumber,
@@ -296,6 +310,104 @@ describe("read-only Agreement document", () => {
     const response = await getAgreementDocument({
       "x-agreement-source": "entra",
       "x-agreement-code": code,
+      "x-agreement-sbi": "999999999",
+    });
+
+    expect(response.statusCode).toBe(404);
+  });
+});
+
+// FGP-1706: grants-ui sends its form slug `farm-payments` as the caller's grant
+// code, but FPTT Agreements are stored as `frps-private-beta`.
+describe("current FPTT Agreement for a farm-payments caller", () => {
+  const fpttCode = "frps-private-beta";
+  const fpttAgreementNumber = "FPTT823153886";
+  const fpttClientRef = "farm-payments-alias-client";
+  const fpttConfigVersion = "1.0.0";
+
+  let client;
+  let db;
+
+  const getCurrentAgreement = (headers) =>
+    wreck.request("GET", "/agreements/current", {
+      headers: {
+        "x-agreement-source": "defra",
+        "x-agreement-code": "farm-payments",
+        "x-agreement-sbi": sbi,
+        "x-agreement-client-ref": fpttClientRef,
+        ...headers,
+      },
+    });
+
+  beforeAll(async () => {
+    client = await MongoClient.connect(env.MONGO_URI);
+    db = client.db();
+  });
+
+  beforeEach(async () => {
+    await db
+      .collection("agreements__agreements")
+      .deleteMany({ agreementNumber: fpttAgreementNumber });
+    await Promise.all([
+      db.collection("agreements__agreements").insertOne({
+        ...structuredClone(agreement),
+        _id: fpttAgreementNumber,
+        agreementNumber: fpttAgreementNumber,
+        code: fpttCode,
+        clientRef: fpttClientRef,
+        configVersion: fpttConfigVersion,
+      }),
+      db.collection("agreements__definitions").insertOne({
+        code: fpttCode,
+        version: fpttConfigVersion,
+        definition: structuredClone(fpttAgreementDefinition),
+      }),
+      db.collection("config_versions").insertOne({
+        grantCode: fpttCode,
+        version: fpttConfigVersion,
+        major: 1,
+        minor: 0,
+        patch: 0,
+        status: "active",
+        fetchStatus: "fetched",
+        definitions: {
+          agreement: {
+            s3Key: `${fpttCode}/${fpttConfigVersion}/gas/agreement.json`,
+            fetchStatus: "fetched",
+          },
+        },
+      }),
+    ]);
+  });
+
+  afterAll(async () => {
+    await db
+      .collection("agreements__agreements")
+      .deleteMany({ agreementNumber: fpttAgreementNumber });
+    await client.close();
+  });
+
+  it("finds the stored frps-private-beta Agreement", async () => {
+    const response = await getCurrentAgreement();
+    const payload = await wreck.read(response, { json: true });
+
+    expect(response.statusCode).toBe(200);
+    expect(payload.agreement).toMatchObject({
+      agreementNumber: fpttAgreementNumber,
+      code: fpttCode,
+    });
+  });
+
+  it("does not find it for another grant code", async () => {
+    const response = await getCurrentAgreement({
+      "x-agreement-code": "woodland",
+    });
+
+    expect(response.statusCode).toBe(404);
+  });
+
+  it("does not disclose it to another SBI account", async () => {
+    const response = await getCurrentAgreement({
       "x-agreement-sbi": "999999999",
     });
 

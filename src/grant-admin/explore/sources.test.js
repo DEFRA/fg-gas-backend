@@ -6,7 +6,7 @@ import { inboxBucket } from "../../events/buckets/inbox.bucket.js";
 import { outboxBucket } from "../../events/buckets/outbox.bucket.js";
 import { applicationsBucket } from "../../grants/buckets/applications.bucket.js";
 import { grantsBucket } from "../../grants/buckets/grants.bucket.js";
-import { findOwnSource, ownSources } from "./sources.js";
+import { findOwnSource, ownSources, qualifiedNameOf } from "./sources.js";
 
 const BUCKETS = {
   "gas.applications": applicationsBucket(),
@@ -141,6 +141,16 @@ describe("GAS's Explore sources", () => {
       ),
     ).toEqual(KNOWN);
     expect(ownSources().filter((source) => "roots" in source)).toEqual([]);
+  });
+
+  it("are each named in its namespace, in the order the vocabulary lists them", () => {
+    expect(ownSources().map(qualifiedNameOf)).toEqual([
+      "gas.applications",
+      "gas.grants",
+      "gas.events",
+      "gas.agreements",
+      "gas.payments",
+    ]);
   });
 
   it("declare _id with its stored type, read through the _id index on a big source", () => {

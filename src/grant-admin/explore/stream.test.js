@@ -42,6 +42,7 @@ const answerOf = (rows, stopped = null) => ({
 });
 
 const run = {
+  source: { name: "gas.applications", service: "GAS", paths: new Map() },
   own: {
     name: "applications",
     size: "small",

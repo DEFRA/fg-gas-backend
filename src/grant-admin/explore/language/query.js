@@ -1,14 +1,8 @@
 import { readProblem } from "../check.js";
-import { SOURCES } from "./allowlist.js";
 import { lex } from "./lex.js";
 import { outlineProblem } from "./outline.js";
 import { parse, sizeProblem } from "./parse.js";
 import { readLiteral } from "./read.js";
-
-const sourceNames = (vocabulary) =>
-  SOURCES.filter(
-    (name) => vocabulary.sources.has(name) || vocabulary.unavailable.has(name),
-  );
 
 const readTree = (tree, vocabulary) => {
   const result = readLiteral(tree, vocabulary);
@@ -28,8 +22,7 @@ const readTree = (tree, vocabulary) => {
 export const readQuery = (text, vocabulary) => {
   const tokens = lex(text);
   const outlined =
-    sizeProblem(text, tokens) ??
-    outlineProblem(text, tokens, sourceNames(vocabulary));
+    sizeProblem(text, tokens) ?? outlineProblem(text, tokens, vocabulary.names);
 
   if (outlined) {
     return { error: outlined };

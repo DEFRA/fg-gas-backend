@@ -7,7 +7,7 @@ import { wreck } from "../helpers/wreck.js";
 const OID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
 const OPERATOR = { "x-actor": "Jo Operator", "x-actor-id": OID };
 const QUERY =
-  "db.applications.find({ clientRef: 'app-none' }, { clientRef: 1 })";
+  "db.gas.applications.find({ clientRef: 'app-none' }, { clientRef: 1 })";
 
 let client;
 let outbox;

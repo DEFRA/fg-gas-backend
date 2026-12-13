@@ -1,4 +1,17 @@
 import { testBucket } from "../buckets/test-bucket.js";
+import { localStore } from "./store.js";
+
+// The store tests' sources read: GAS's database, as the modules a test
+// imported after pointing it at its own database see it (useTestStore).
+let current = localStore;
+
+export const useTestStore = (store) => {
+  current = store;
+};
+
+export const testStore = Object.freeze({
+  collection: (name) => current.collection(name),
+});
 
 // Two boxes of one source, timed differently, as the events' boxes are.
 export const outbox = () =>
@@ -31,6 +44,7 @@ export const testSource = (boxes = [outbox(), inbox()]) => ({
   label: "Events, in tests",
   service: "Test",
   size: "big",
+  store: testStore,
   noun: { one: "event", many: "events" },
   time: "publicationDate",
   star: ["publicationDate", "box", "eventType", "status"],

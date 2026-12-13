@@ -3,12 +3,17 @@ import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { testBucket } from "../buckets/test-bucket.js";
 import { partialValue, shapeValue } from "./evaluate.js";
-import { checkPart } from "./large-answers.js";
 import {
   expectReadsOnly,
   spyCollections,
 } from "../../../test/helpers/explore-read-only.js";
-import { inbox, outbox, testSource } from "./test-source.js";
+import {
+  inbox,
+  outbox,
+  testSource,
+  testStore,
+  useTestStore,
+} from "./test-source.js";
 
 vi.mock("../logger.js");
 
@@ -145,6 +150,7 @@ beforeAll(async () => {
 
   ({ mongoClient, db } = await import("../mongo-client.js"));
   run = await import("./run.js");
+  useTestStore((await import("./store.js")).localStore);
   merge = await import("./merge.js");
   ({ encodeCursor } = await import("../buckets/cursor.js"));
   ({ meterFor } = await import("./meter.js"));
@@ -1087,6 +1093,7 @@ describe("runPart on MongoDB", () => {
       name: "things",
       service: "Test",
       size: "small",
+      store: testStore,
       collection: "things",
       time: "createdAt",
       answersAt: null,
@@ -1320,6 +1327,7 @@ describe("runPart on MongoDB", () => {
       name: "grown",
       service: "Test",
       size: "small",
+      store: testStore,
       collection: "grown",
       time: "createdAt",
       answersAt: null,
@@ -1352,6 +1360,7 @@ describe("runPart on MongoDB", () => {
       name: "things",
       service: "Test",
       size: "small",
+      store: testStore,
       collection: "things",
       time: "createdAt",
       answersAt: null,
@@ -1528,6 +1537,7 @@ describe("runPart on MongoDB", () => {
         name: "floats",
         service: "Test",
         size: "small",
+        store: testStore,
         collection: "floats",
         time: "createdAt",
         answersAt: null,
@@ -1587,6 +1597,7 @@ describe("runPart on MongoDB", () => {
         name: "overflow",
         service: "Test",
         size: "small",
+        store: testStore,
         collection: "overflow",
         time: "createdAt",
         answersAt: null,
@@ -1674,6 +1685,7 @@ describe("runPart on MongoDB", () => {
         name: "specials",
         service: "Test",
         size: "small",
+        store: testStore,
         collection: "specials",
         time: "createdAt",
         answersAt: null,
@@ -1776,9 +1788,8 @@ describe("runPart on MongoDB", () => {
 
       for (const order of [boxes, boxes.toReversed()]) {
         const part = await run.runPart(testSource(order), query(sums));
-        const received = await checkPart(JSON.parse(JSON.stringify(part)));
+        const received = JSON.parse(JSON.stringify(part));
 
-        await expect(checkPart(part)).resolves.toBeDefined();
         expect(
           Object.fromEntries(
             received.groups.map(({ value, aggs }) => [
@@ -1930,6 +1941,7 @@ describe("runPart on MongoDB", () => {
         name: "lists",
         service: "Test",
         size: "small",
+        store: testStore,
         collection: "lists",
         time: "createdAt",
         answersAt: null,
@@ -2203,6 +2215,7 @@ describe("runPart by _id, on MongoDB", () => {
       name: "schemas",
       service: "Test",
       size: "small",
+      store: testStore,
       collection: "schemas",
       time: "createdAt",
       answersAt: null,

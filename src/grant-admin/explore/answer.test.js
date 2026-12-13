@@ -1,6 +1,6 @@
 import { BSON, Double, Int32, Long } from "mongodb";
 import { describe, expect, it } from "vitest";
-import { elementsOf } from "../../common/explore/bson-bytes.js";
+import { elementsOf } from "../../common/raw-bson/bson-bytes.js";
 import { cellsAllowanceOf } from "../../common/explore/cells-allowance.js";
 import { orderedOf } from "../../common/explore/evaluate.js";
 import { decodePositions } from "../../common/explore/merge.js";

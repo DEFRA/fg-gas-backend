@@ -1,7 +1,7 @@
 import { BSON } from "mongodb";
 import { SECONDARY, and, matchParts } from "../buckets/engine.js";
 import { choosePlan } from "../buckets/plan.js";
-import { copyOf, elementsOf, valueKeyOf } from "./bson-bytes.js";
+import { copyOf, elementsOf, valueKeyOf } from "../raw-bson/bson-bytes.js";
 import {
   DOC,
   documentProjectionOf,
@@ -9,11 +9,12 @@ import {
   positionKey,
   unwindStagesOf,
 } from "./document-projection.js";
-import { SIZE_ERROR, SIZE_PATTERN } from "./evaluate.js";
+import { SIZE_ERROR } from "./evaluate.js";
 import { step, timeLeftOf } from "./meter.js";
-import { readCollection } from "./read-only.js";
+import { isReadCut, isSizeFailure, sizeTypeOf, storeOf } from "./store.js";
 import { refusalOf, refuseQuery } from "./refusal.js";
 import { readFailed } from "./run-box.js";
+import { readStartEnvelope } from "./start-envelope.js";
 
 export const TEST = "f";
 const KEY = "k";
@@ -27,7 +28,6 @@ export const CHUNK = 50;
 const BATCH = 20;
 
 const TOO_LARGE = 10_334;
-const SIZE_FAILED = 17_124;
 
 export const UNPARSED = {
   promoteValues: false,
@@ -112,9 +112,16 @@ const byName = (elements) =>
 const decoded = (buf, element) =>
   BSON.deserialize(copyOf(buf, element), UNPARSED);
 
-// One raw result: its row's key, the document's bytes (still in the reply)
-// and what the filter is tested on.
-const resultOf = (buf) => {
+// The document of one raw result: its bytes (still in the reply), or in a
+// starts fetch its start as its store cut it, and what it printed whole.
+const documentOf = (buf, element, starts) =>
+  starts
+    ? readStartEnvelope(buf, element.start)
+    : { doc: buf.subarray(element.start, element.end) };
+
+// One raw result: its row's key, its document and what the filter is
+// tested on.
+const resultOf = (buf, starts) => {
   const parts = byName(elementsOf(buf));
   const key = byName(elementsOf(buf, parts.get(KEY).start));
   const at = elementsOf(buf, key.get("p").start).map((element) =>
@@ -124,23 +131,15 @@ const resultOf = (buf) => {
 
   return {
     key: rowKeyOf(valueKeyOf(buf, key.get("id")), at),
-    doc: buf.subarray(parts.get(DOC).start, parts.get(DOC).end),
+    ...documentOf(buf, parts.get(DOC), starts),
     test: test ? decoded(buf, test) : null,
   };
 };
 
 const isTooLarge = (error) => error?.code === TOO_LARGE;
 
-// mongod's own failure of $size fails the query, in its words: only the
-// type it names is read from it.
-const messageOf = (error) => String(error.errmsg ?? error.message);
-
-const sizeTypeOf = (error) => {
-  const named =
-    error?.code === SIZE_FAILED ? SIZE_PATTERN.exec(messageOf(error)) : null;
-
-  return named ? named[1] : null;
-};
+// mongod's failure of $size fails the query, naming the type its store
+// says it was (store.js), if it says one.
 
 // mongod reads for the time left, less what a starts fetch keeps back.
 const readOptions = (meter, reserve = 0) => ({
@@ -201,11 +200,23 @@ export const closing = async (cursor, each) => {
   }
 };
 
-const readAll = async (plan, pipeline, meter, each) => {
+// As many results as the rows have keys, each a document or its start.
+const keysOf = (rows) => new Set(rows.map((row) => row.key)).size;
+
+const aggregateOptions = (plan, rows, meter) => ({
+  ...readOptions(meter, plan.reserve),
+  limit: keysOf(rows),
+  ...(plan.starts && { preview: { field: DOC } }),
+});
+
+const readAll = async (plan, rows, meter, each) => {
   checkReserve(meter, plan.reserve);
 
   return closing(
-    plan.collection.aggregate(pipeline, readOptions(meter, plan.reserve)),
+    plan.collection.aggregate(
+      pipelineOf(plan, rows),
+      aggregateOptions(plan, rows, meter),
+    ),
     each,
   );
 };
@@ -216,6 +227,7 @@ const countColumnsOf = (query) =>
 const failsOn = async (plan, rows, meter, column) => {
   const probe = {
     ...plan,
+    starts: false,
     testing: {},
     query: {
       ...plan.query,
@@ -225,11 +237,11 @@ const failsOn = async (plan, rows, meter, column) => {
   };
 
   try {
-    await readAll(probe, pipelineOf(probe, rows), meter, () => {});
+    await readAll(probe, rows, meter, () => {});
 
     return false;
   } catch (error) {
-    return sizeTypeOf(error) !== null;
+    return isSizeFailure(error);
   }
 };
 
@@ -260,12 +272,10 @@ const failureOf = async (error, plan, rows, meter) => {
     return error;
   }
 
-  const type = sizeTypeOf(error);
-
-  return type
+  return isSizeFailure(error)
     ? refuseQuery(SIZE_ERROR, {
         fn: "count",
-        type,
+        type: sizeTypeOf(error),
         column: await failedColumnOf(plan, rows, meter),
       })
     : readFailed(error);
@@ -287,8 +297,8 @@ const aggregated = async (plan, rows, meter, take) => {
   const places = placesOf(rows);
 
   try {
-    await readAll(plan, pipelineOf(plan, rows), meter, async (buf) => {
-      const result = resultOf(buf);
+    await readAll(plan, rows, meter, async (buf) => {
+      const result = resultOf(buf, plan.starts);
 
       for (const n of places.get(result.key) ?? []) {
         await plan.charged(meter, {
@@ -333,18 +343,24 @@ const failedFor = (plan, row, meter) => async (error) => {
   throw await failureOf(error, plan, [row], meter);
 };
 
-// A whole record mongod can't wrap, read as it is.
+const wholeOf = (buf, starts) =>
+  starts ? readStartEnvelope(buf) : { doc: Buffer.from(buf) };
+
+// A whole record mongod can't wrap, read as it is, or as its start.
 const readWhole = async (plan, row, meter) => {
   const [buf] = await plan.collection
     .find(rowFilterOf(plan, row), {
       ...readOptions(meter, plan.reserve),
       projection: plan.query.documents.id ? undefined : { _id: 0 },
       limit: 1,
+      ...(plan.starts && { preview: true }),
     })
     .toArray()
     .catch(failedFor(plan, row, meter));
 
-  return buf ? { key: row.key, doc: Buffer.from(buf), test: null } : null;
+  return buf
+    ? { key: row.key, ...wholeOf(buf, plan.starts), test: null }
+    : null;
 };
 
 // One row read again without what the fetch wraps around it.
@@ -412,14 +428,29 @@ const fetchOne = (plan, row, ctx, inChunk) => {
     : fetchAlone(plan, row, ctx.meter, ctx.take);
 };
 
-// A chunk too large for one reply is read a row at a time, each still held
-// when its turn comes.
+// A chunk too large for one reply is read a row at a time, each still held when
+// its turn comes. One whose answer was cut at an owner's byte cap
+// (docs/explore-query-contract.md, section 4) is read again for the rows it
+// didn't send.
 export const fetchChunk = async (plan, rows, ctx) => {
   const { meter, take } = ctx;
+  const received = new Set();
   const read = await unlessTooLarge(async () => {
-    await aggregated(plan, rows, meter, take);
+    await aggregated(plan, rows, meter, (n, result) => {
+      received.add(result.key);
+
+      return take(n, result);
+    });
 
     return true;
+  }).catch((error) => {
+    const rest = rows.filter((row) => !received.has(row.key));
+
+    if (!isReadCut(error) || rest.length === rows.length) {
+      throw error;
+    }
+
+    return fetchChunk(plan, rest, ctx).then(() => true);
   });
 
   if (read) {
@@ -451,11 +482,18 @@ const lineOf = (box) =>
       )
     : {};
 
-const boxCollectionOf = (box) =>
-  readCollection(box.bucket ? box.bucket.collection : box.collection);
+const boxCollectionOf = (source, box) =>
+  storeOf(source).collection(
+    box.bucket ? box.bucket.collection : box.collection,
+  );
 
-export const planOf = (box, { query, testing, reserve, charged }) => ({
-  collection: boxCollectionOf(box),
+// `starts`: each record is read as its start, cut by its store.
+export const planOf = (
+  box,
+  { source, query, testing, reserve, charged, starts },
+) => ({
+  collection: boxCollectionOf(source, box),
+  starts: starts === true,
   query,
   line: lineOf(box),
   testing,

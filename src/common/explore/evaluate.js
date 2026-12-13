@@ -484,13 +484,13 @@ const elementsOf = (value) => (Array.isArray(value) ? value : [value]);
 
 export const SIZE_ERROR = "MONGOD_ERROR";
 
-// mongod's own words for $size of anything but a list, and how they are
-// read back from its failure: only the type they name.
+// mongod's own words for $size of anything but a list, as GAS words the
+// refusal. An owner may not say the type (docs/explore-query-contract.md,
+// section 4).
 export const sizeMessage = (type) =>
-  `The argument to $size must be an array, but was of type: ${type}`;
-
-export const SIZE_PATTERN =
-  /The argument to \$size must be an array, but was of type: ([A-Za-z]+)$/;
+  type
+    ? `The argument to $size must be an array, but was of type: ${type}`
+    : "The argument to $size must be an array";
 
 // $size of anything but a list fails the query, as mongod's does, naming
 // the type it was given.

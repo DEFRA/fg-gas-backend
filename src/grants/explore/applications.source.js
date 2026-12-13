@@ -1,4 +1,5 @@
 export const applicationsSource = {
+  namespace: "gas",
   name: "applications",
   label: "Applications, in the Grant Application Service",
   service: "GAS",

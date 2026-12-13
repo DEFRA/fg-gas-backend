@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { oneOperatorAtATime, withRoom } from "../../common/explore/busy.js";
 import {
   cellsAllowanceOf,
@@ -34,14 +35,13 @@ import {
   withStarts,
   withoutDocuments,
 } from "../explore/documents.js";
-import { partsOf } from "../explore/federate.js";
+import { partsOf } from "../explore/parts.js";
 import { readQuery } from "../explore/language/query.js";
+import { remoteStore } from "../explore/remote-store.js";
 import { isShownGone, showQueryOf, shownOnly } from "../explore/show.js";
-import { findOwnSource } from "../explore/sources.js";
+import { GAS, findOwnSource } from "../explore/sources.js";
 import { downloadEnding, downloadLines } from "../explore/stream.js";
-import { readsCaseworking } from "../explore/vocabulary.js";
 import { readAnswerWindows } from "../explore/windows.js";
-import { queryCwExplore } from "../repositories/cw-explore.repository.js";
 import { ndjsonOf } from "../services/ndjson.js";
 import {
   BAD_REQUEST,
@@ -50,26 +50,17 @@ import {
   answerWith,
   queryInvalid,
 } from "./explore-answers.js";
+import { EXPLORE_OWNERS } from "./explore-owners.js";
 import { exploreVocabularyUseCase } from "./explore-vocabulary.use-case.js";
 import { loadExploreVocabulary } from "./load-explore-vocabulary.js";
 
-// One deadline for the whole request, CSV windows and Caseworking's part too,
+// One deadline for the whole request, CSV windows and an owner's part too,
 // kept below GPA's own timeout so GAS answers first.
 const REQUEST_MS = 10_000;
 
 // ── Reading the parts ──
 
-const cwPart = (query, run) => {
-  if (run.cwFailure) {
-    throw run.cwFailure;
-  }
-
-  return queryCwExplore(query, {
-    actor: run.actor,
-    timeLeftMs: timeLeftOf(run.meter),
-    signal: run.stop.signal,
-  });
-};
+const OWNERS = new Map(EXPLORE_OWNERS.map((owner) => [owner.service, owner]));
 
 const partsAnswered = async ({ query, run, csv, target }) =>
   csv && target
@@ -191,6 +182,7 @@ const buildExploreAudit = ({ run, csv, stream }, result, error) =>
     entityid: run.source.name,
     details: {
       source: run.source.name,
+      queryId: run.queryId,
       resultCount: result ? resultCountOf(result) : null,
       download: downloadFormatOf({ csv, stream }),
       outcome: auditedOutcome(run, error, result),
@@ -208,11 +200,9 @@ const auditedDownload = auditedStream(readAnswer, buildExploreAudit);
 const positionsIn = (text) =>
   text === undefined || text === null ? null : decodePositions(text);
 
-// The vocabulary is loaded within the request's deadline, Caseworking's
-// sources only for a query that may read one.
+// The vocabulary is loaded within the request's deadline.
 const checked = async (text, meter) => {
   const vocabulary = await loadExploreVocabulary({
-    withCw: readsCaseworking(text),
     timeLeftMs: timeLeftOf(meter),
   });
   const result = readQuery(text, vocabulary);
@@ -224,18 +214,44 @@ const checked = async (text, meter) => {
   return { ...result, vocabulary };
 };
 
-const runOf = ({ source, vocabulary, actor, meter, stop, signal }) => ({
-  source,
-  gone: signal ?? null,
-  own: findOwnSource(source.name),
-  actor,
-  meter,
-  stop,
-  cwPart,
-  cwFailure: vocabulary.unavailable.get("cases") ?? null,
-});
+// The source as GAS's engine reads it: GAS's own definition, read here, or
+// an owner's as GAS defines it, read through the owner's query
+// endpoint for this operator, under this query's id, until the run stops.
+const engineSourceFor = (source, { actor, queryId, stop }) => {
+  if (source.service === GAS) {
+    return findOwnSource(source.local);
+  }
 
-// A request stops at its next check, Caseworking's part too, when the
+  const owner = OWNERS.get(source.service);
+
+  return {
+    ...source.engine,
+    store: remoteStore({
+      owner,
+      headers: owner.headersOf({ actor }),
+      queryId,
+      signal: stop.signal,
+    }),
+  };
+};
+
+// `own` is the source as the engine reads it; `queryId` names the run in the
+// audits, GAS's and the owner's.
+const runOf = ({ source, actor, meter, stop, signal }) => {
+  const queryId = randomUUID();
+
+  return {
+    source,
+    gone: signal ?? null,
+    own: engineSourceFor(source, { actor, queryId, stop }),
+    actor,
+    meter,
+    stop,
+    queryId,
+  };
+};
+
+// A request stops at its next check, an owner's part too, when the
 // caller gives up, has already, or another part has failed.
 const stopper = (signal, meter) => {
   const stop = new AbortController();
@@ -272,7 +288,7 @@ const askedQueryOf = (body, { query, shape }, csv) => ({
 
 // What one read asks, page, CSV or stream alike.
 const showRefused = (message) =>
-  answerWith(BAD_REQUEST, { reason: "QUERY_REFUSED", message, service: "GAS" });
+  answerWith(BAD_REQUEST, { reason: "QUERY_REFUSED", message, service: GAS });
 
 // Show it reads the run's row again with its record's document: by its
 // `_id`, its own filter kept to test the record on as fetched.
@@ -301,7 +317,7 @@ const fetchQueryOf = (query, show) =>
 const askedRead = (args, asked, meter) => {
   const { actor, signal, budget } = args;
   const { body, checkedQuery, show } = shownOf(args.body, asked);
-  const { query, source, tree, vocabulary } = checkedQuery;
+  const { query, source, tree } = checkedQuery;
   const target = targetOf(body);
   const typed = isLimitTyped(tree);
   const { limit, shows } = limitOf({ body, query, typed, target });
@@ -319,7 +335,6 @@ const askedRead = (args, asked, meter) => {
     show,
     run: runOf({
       source,
-      vocabulary,
       actor,
       meter,
       stop: stopper(signal, meter),
@@ -362,9 +377,9 @@ const read = async (args, checkedQuery, meter) => {
   return result;
 };
 
-// Caseworking's sources are read there: they count against its own room
+// An owner's sources are read there: they count against its own room
 // here, never GAS's.
-const poolOf = (source) => (source.service === "CW" ? "CW" : "GAS");
+const poolOf = (source) => source.service;
 
 // ── Windows in turn ──
 

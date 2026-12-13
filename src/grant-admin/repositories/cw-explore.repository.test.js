@@ -1,20 +1,23 @@
 import Boom from "@hapi/boom";
-import { BSON } from "mongodb";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import Wreck from "@hapi/wreck";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import {
-  accumulate,
-  partialValue,
-  sentPartial,
-} from "../../common/explore/evaluate.js";
-import { mergeGroups } from "../../common/explore/merge.js";
-import { refusalOf } from "../../common/explore/refusal.js";
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { wreck } from "../../common/wreck.js";
 import { cwRequest } from "./cw-http.js";
-import {
-  findCwExploreSources,
-  maxBytesOf,
-  queryCwExplore,
-} from "./cw-explore.repository.js";
+import { withRequestContext } from "../../common/get-request-context.js";
+import { EXPLORE_SERVICE_ACTOR } from "../explore/service-actor.js";
+import { cwReadHeaders, queryCwExplore } from "./cw-explore.repository.js";
+
+const OPERATOR_ID = "6f1c2b9e-3d4a-4e5f-8a7b-9c0d1e2f3a4b";
 
 const { cwBackend } = vi.hoisted(() => ({
   cwBackend: { url: undefined, token: undefined },
@@ -26,60 +29,6 @@ vi.mock("../../common/wreck.js", () => ({
   wreck: { get: vi.fn(), post: vi.fn(), request: vi.fn(), read: vi.fn() },
 }));
 
-const SOURCES = {
-  sources: [
-    {
-      name: "cases",
-      label: "Cases, in Caseworking",
-      service: "CW",
-      size: "big",
-      noun: { one: "case", many: "cases" },
-      star: ["caseRef", "payload.identifiers.sbi"],
-      time: "createdAt",
-      roots: ["caseRef", "payload", "definition.phases"],
-      answersAt: "payload.answers",
-      paths: [
-        {
-          path: "caseRef",
-          type: "text",
-          index: "ref",
-          closed: false,
-          within: null,
-          scans: 1,
-          later: "a key added later",
-        },
-        {
-          path: "createdAt",
-          type: "date",
-          index: "time",
-          closed: false,
-          within: null,
-          stored: "date",
-        },
-        {
-          path: "currentConfigVersion",
-          index: "fact",
-          closed: false,
-          within: "workflowCode",
-        },
-      ],
-      later: true,
-    },
-  ],
-  later: true,
-};
-
-const PART = { read: "exact", boxes: [], groups: null };
-
-const httpError = (statusCode, body) =>
-  Object.assign(new Error(`Response Error: ${statusCode}`), {
-    output: { statusCode },
-    data: {
-      payload:
-        body === undefined ? undefined : Buffer.from(JSON.stringify(body)),
-    },
-  });
-
 const failure = (promise) => promise.catch((error) => error);
 
 beforeEach(() => {
@@ -88,469 +37,183 @@ beforeEach(() => {
   cwBackend.timeoutMs = 3000;
 });
 
-describe("findCwExploreSources", () => {
-  it("reads Caseworking's sources, keys it adds later too", async () => {
-    wreck.get.mockResolvedValue({ payload: SOURCES });
-
-    expect(await findCwExploreSources()).toEqual(SOURCES);
-    expect(wreck.get.mock.calls[0][0]).toBe(
-      "http://cw.test/actuators/explore/sources",
-    );
-  });
-
-  it("says Caseworking errored when it has no route", async () => {
-    wreck.get.mockRejectedValue(httpError(404));
-
-    expect(
-      (await failure(findCwExploreSources())).output.payload,
-    ).toMatchObject({
-      statusCode: 502,
-      hop: "CW-BE",
-      reason: "ERRORED",
-    });
-  });
-
-  it.each([
-    [
-      "it is unreachable",
-      Object.assign(new Error("refused"), { code: "ECONNREFUSED" }),
-      "UNREACHABLE",
-    ],
-    ["it times out", httpError(504), "TIMED_OUT"],
-    ["it fails", httpError(500), "ERRORED"],
-  ])("says why when %s", async (_, error, reason) => {
-    wreck.get.mockRejectedValue(error);
-
-    expect((await failure(findCwExploreSources())).output.payload.reason).toBe(
-      reason,
-    );
-  });
-
-  it("refuses an answer it can't read", async () => {
-    wreck.get.mockResolvedValue({ payload: {} });
-
-    expect((await failure(findCwExploreSources())).output.payload.reason).toBe(
-      "ERRORED",
-    );
-  });
-});
-
 describe("queryCwExplore", () => {
-  it("posts the Query with the operator, and reads the part", async () => {
-    wreck.post.mockResolvedValue({ payload: PART });
+  const BODY = JSON.stringify({ collection: "cases", op: "find" });
+  const response = () => ({ statusCode: 200, destroy: vi.fn() });
+  const pending = (res) =>
+    Object.assign(Promise.resolve(res), { req: { destroy: vi.fn() } });
+
+  it("posts one read to Caseworking's query endpoint, its answer unread", async () => {
+    const res = response();
+
+    wreck.request.mockReturnValue(pending(res));
 
     expect(
-      await queryCwExplore({ v: 1 }, { actor: "Jo", timeLeftMs: 6000 }),
-    ).toEqual(PART);
+      await queryCwExplore(BODY, {
+        headers: {
+          ...cwReadHeaders({ actor: "Jo" }),
+          "x-explore-time-left-ms": "4500",
+        },
+        signal: new AbortController().signal,
+      }),
+    ).toBe(res);
 
-    const [url, options] = wreck.post.mock.calls[0];
+    const [method, url, options] = wreck.request.mock.calls[0];
 
-    expect(url).toBe("http://cw.test/actuators/explore/query");
-    expect(options.payload).toEqual({ v: 1 });
-    expect(options.headers["x-actor"]).toBe("Jo");
-    expect(options.headers["x-explore-time-left-ms"]).toBe("5500");
-    expect(options.timeout).toBe(6000);
-  });
-
-  it("reads a sum that overflowed across Caseworking's boxes, and adds GAS's to it either way", async () => {
-    const groupOf = (values) => ({
-      key: "s:DEAD_LETTER",
-      value: "DEAD_LETTER",
-      n: values.length,
-      aggs: {
-        "sum(x)": sentPartial(
-          "sum",
-          values.reduce((sofar, x) => accumulate("sum", sofar, x), undefined),
-        ),
+    expect([method, url]).toEqual([
+      "POST",
+      "http://cw.test/actuators/explore/query",
+    ]);
+    expect(options).toMatchObject({
+      payload: BODY,
+      timeout: 0,
+      headers: {
+        authorization: "Bearer cw-token",
+        "x-actor": "Jo",
+        "x-explore-time-left-ms": "4500",
       },
     });
-    const cwGroups = mergeGroups([[groupOf([1e308])], [groupOf([1e308])]]);
-    wreck.post.mockResolvedValue({
-      payload: JSON.parse(JSON.stringify({ ...PART, groups: cwGroups })),
+  });
+
+  it("sends GAS's own read under its service actor, no operator's id from the request context", async () => {
+    wreck.request.mockReturnValue(pending(response()));
+
+    await withRequestContext({ user: OPERATOR_ID }, () =>
+      queryCwExplore(BODY, {
+        headers: cwReadHeaders(EXPLORE_SERVICE_ACTOR),
+        signal: new AbortController().signal,
+      }),
+    );
+
+    const [, , { headers }] = wreck.request.mock.calls[0];
+
+    expect(headers).toMatchObject({
+      "x-actor": "fg-gas-backend",
+      "x-actor-id": "00000000-0000-4000-8000-000000000001",
     });
-
-    const { groups } = await queryCwExplore(
-      { v: 1 },
-      { actor: "Jo", timeLeftMs: 6000 },
-    );
-    const sumOf = (lists) =>
-      Number(partialValue("sum", mergeGroups(lists)[0].aggs["sum(x)"]));
-
-    expect(sumOf([groups])).toBe(Infinity);
-    expect(sumOf([[groupOf([5])], groups])).toBe(Infinity);
-    expect(sumOf([groups, [groupOf([5])]])).toBe(Infinity);
+    expect(JSON.stringify(headers)).not.toContain(OPERATOR_ID);
   });
 
-  it("says Caseworking refused a Query it can't read", async () => {
-    wreck.post.mockRejectedValue(
-      httpError(400, { reason: "EXPLORE_QUERY_INVALID" }),
+  it("sends an operator's read with the operator's id from the request context", async () => {
+    wreck.request.mockReturnValue(pending(response()));
+
+    await withRequestContext({ user: OPERATOR_ID }, () =>
+      queryCwExplore(BODY, {
+        headers: cwReadHeaders({ actor: "Jo" }),
+        signal: new AbortController().signal,
+      }),
     );
 
-    expect(
-      (await failure(queryCwExplore({}, { timeLeftMs: 5000 }))).output.payload,
-    ).toMatchObject({
-      hop: "CW-BE",
-      reason: "EXPLORE_QUERY_INVALID",
+    expect(wreck.request.mock.calls[0][2].headers).toMatchObject({
+      "x-actor": "Jo",
+      "x-actor-id": OPERATOR_ID,
     });
   });
 
-  it("reads only the code of a refusal, and never its text", async () => {
-    wreck.post.mockRejectedValue(
-      httpError(400, {
-        reason: "EXPLORE_QUERY_REFUSED",
-        refusal: "TOO_MANY_TO_COUNT",
-        message: "sentinel",
-      }),
-    );
+  describe("with no answer", () => {
+    // Failures as wreck itself rejects with them, not stand-ins.
+    let server;
+    let port;
 
-    const error = await failure(queryCwExplore({}, { timeLeftMs: 5000 }));
-
-    expect(refusalOf(error)).toBe("TOO_MANY_TO_COUNT");
-    expect(error.service).toBe("CW");
-    expect(error.message).not.toContain("sentinel");
-  });
-
-  it("reads a path off Caseworking's lists as its refusal", async () => {
-    wreck.post.mockRejectedValue(
-      httpError(400, {
-        reason: "EXPLORE_QUERY_REFUSED",
-        refusal: "PATH_NOT_ALLOWED",
-      }),
-    );
-
-    const error = await failure(queryCwExplore({}, { timeLeftMs: 5000 }));
-
-    expect(refusalOf(error)).toBe("PATH_NOT_ALLOWED");
-    expect(error.service).toBe("CW");
-  });
-
-  it("reads a refusal it doesn't know as an error, and busy as busy", async () => {
-    wreck.post.mockRejectedValueOnce(
-      httpError(400, { reason: "EXPLORE_QUERY_REFUSED", refusal: "$where" }),
-    );
-    wreck.post.mockRejectedValueOnce(httpError(429, {}));
-
-    expect(
-      (await failure(queryCwExplore({}, { timeLeftMs: 5000 }))).output.payload
-        .reason,
-    ).toBe("ERRORED");
-    expect(
-      refusalOf(await failure(queryCwExplore({}, { timeLeftMs: 5000 }))),
-    ).toBe("BUSY");
-  });
-
-  it("tells busy with the operator's last query from busy with as many as Caseworking runs", async () => {
-    wreck.post.mockRejectedValueOnce(httpError(429, { refusal: "FULL" }));
-    wreck.post.mockRejectedValueOnce(httpError(429, { refusal: "$x" }));
-
-    expect(
-      refusalOf(await failure(queryCwExplore({}, { timeLeftMs: 5000 }))),
-    ).toBe("FULL");
-    expect(
-      refusalOf(await failure(queryCwExplore({}, { timeLeftMs: 5000 }))),
-    ).toBe("BUSY");
-  });
-
-  it("keeps why Caseworking's read couldn't be exact, where GAS knows the reason", async () => {
-    wreck.post.mockRejectedValueOnce(
-      httpError(400, {
-        reason: "EXPLORE_QUERY_REFUSED",
-        refusal: "GROUP_NEEDS_EXACT",
-        detail: { why: "SECOND_REF", path: "payload.identifiers.sbi" },
-      }),
-    );
-    wreck.post.mockRejectedValueOnce(
-      httpError(400, {
-        reason: "EXPLORE_QUERY_REFUSED",
-        refusal: "GROUP_NEEDS_EXACT",
-        detail: { why: "NOT_INDEXED", path: "payload..sortCode" },
-      }),
-    );
-    wreck.post.mockRejectedValueOnce(
-      httpError(400, {
-        reason: "EXPLORE_QUERY_REFUSED",
-        refusal: "GROUP_NEEDS_EXACT",
-        detail: { why: "$where", path: { $gt: "" } },
-      }),
-    );
-
-    expect(
-      (await failure(queryCwExplore({}, { timeLeftMs: 5000 }))).detail,
-    ).toEqual({ why: "SECOND_REF", path: "payload.identifiers.sbi" });
-    expect(
-      (await failure(queryCwExplore({}, { timeLeftMs: 5000 }))).detail,
-    ).toEqual({ why: "NOT_INDEXED", path: null });
-    expect(
-      (await failure(queryCwExplore({}, { timeLeftMs: 5000 }))).detail,
-    ).toBeNull();
-  });
-
-  it("keeps what Caseworking had too many of, where it names it in plain words", async () => {
-    wreck.post.mockRejectedValueOnce(
-      httpError(400, {
-        reason: "EXPLORE_QUERY_REFUSED",
-        refusal: "TOO_BIG",
-        detail: { why: null, path: null, noun: "workflow definitions" },
-      }),
-    );
-    wreck.post.mockRejectedValueOnce(
-      httpError(400, {
-        reason: "EXPLORE_QUERY_REFUSED",
-        refusal: "TOO_BIG",
-        detail: { why: null, path: null, noun: "<b>workflows</b>" },
-      }),
-    );
-    wreck.post.mockRejectedValueOnce(
-      httpError(400, {
-        reason: "EXPLORE_QUERY_REFUSED",
-        refusal: "TOO_BIG",
-        detail: { why: null, path: null, noun: { many: "workflows" } },
-      }),
-    );
-
-    const named = await failure(queryCwExplore({}, { timeLeftMs: 5000 }));
-
-    expect(refusalOf(named)).toBe("TOO_BIG");
-    expect(named.detail).toEqual({
-      why: null,
-      path: null,
-      noun: "workflow definitions",
-    });
-    expect(
-      (await failure(queryCwExplore({}, { timeLeftMs: 5000 }))).detail,
-    ).toBeNull();
-    expect(
-      (await failure(queryCwExplore({}, { timeLeftMs: 5000 }))).detail,
-    ).toBeNull();
-  });
-
-  it("refuses as too slow, naming Caseworking, when too little time is left to ask", async () => {
-    const error = await failure(queryCwExplore({}, { timeLeftMs: 400 }));
-
-    expect(refusalOf(error)).toBe("TOO_SLOW");
-    expect(error.service).toBe("CW");
-    expect(wreck.post).not.toHaveBeenCalled();
-  });
-
-  describe("with a signal to stop it", () => {
-    const pending = (res) =>
-      Object.assign(Promise.resolve(res), { req: { destroy: vi.fn() } });
-
-    it("reads the answer as the shortcut would", async () => {
-      wreck.request.mockReturnValue(pending({ statusCode: 200 }));
-      wreck.read.mockResolvedValue(PART);
-
-      expect(
-        await queryCwExplore(
-          { v: 1 },
-          { timeLeftMs: 5000, signal: new AbortController().signal },
-        ),
-      ).toEqual(PART);
-      expect(wreck.request.mock.calls[0][0]).toBe("POST");
-    });
-
-    it("reads a refusal as the shortcut would", async () => {
-      wreck.request.mockReturnValue(pending({ statusCode: 429, headers: {} }));
-      wreck.read.mockResolvedValue({ reason: "EXPLORE_QUERY_BUSY" });
-
-      const error = await failure(
-        queryCwExplore(
-          {},
-          { timeLeftMs: 5000, signal: new AbortController().signal },
-        ),
-      );
-
-      expect(refusalOf(error)).toBe("BUSY");
-    });
-
-    it("ends the request when the caller stops", async () => {
-      const stop = new AbortController();
-      const request = Object.assign(new Promise(() => {}), {
-        req: { destroy: vi.fn() },
+    beforeAll(async () => {
+      server = createServer((req) => {
+        if (req.url === "/reset") {
+          req.socket.destroy();
+        }
       });
-
-      wreck.request.mockReturnValue(request);
-      queryCwExplore({}, { timeLeftMs: 5000, signal: stop.signal });
-      stop.abort();
-
-      expect(request.req.destroy).toHaveBeenCalled();
-    });
-  });
-
-  describe("bounded by maxBytes", () => {
-    const MIB = 1024 * 1024;
-    const ROWS = 10_000 * 1024;
-    const pending = (res) =>
-      Object.assign(Promise.resolve(res), { req: { destroy: vi.fn() } });
-    const signal = () => new AbortController().signal;
-
-    it("allows a page the cells it holds, a CSV its download's and a fetch its documents in base64, or one row's, beside its rows", () => {
-      expect(maxBytesOf({ mode: "rows" })).toBe(ROWS + 8 * MIB);
-      expect(maxBytesOf({ mode: "rows", cellBytes: 256 * MIB })).toBe(
-        ROWS + 256 * MIB,
-      );
-      expect(
-        maxBytesOf({ mode: "documents", documents: { bytes: 64 * MIB } }),
-      ).toBe(ROWS + Math.ceil((64 * MIB) / 3) * 4);
-      expect(
-        maxBytesOf({ mode: "documents", documents: { bytes: 1 * MIB } }),
-      ).toBe(ROWS + Math.ceil((32 * MIB) / 3) * 4);
-      expect(
-        maxBytesOf({
-          mode: "documents",
-          documents: { mode: "starts" },
-          rows: [{}, {}],
-        }),
-      ).toBe(ROWS + 2 * Math.ceil((8 * 1024) / 3) * 4);
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      ({ port } = server.address());
     });
 
-    it("reads Caseworking's answer no longer than that", async () => {
-      wreck.request.mockReturnValue(pending({ statusCode: 200 }));
-      wreck.read.mockResolvedValue(PART);
-
-      await queryCwExplore(
-        { v: 4, mode: "rows" },
-        { timeLeftMs: 5000, signal: signal() },
-      );
-
-      expect(wreck.read.mock.calls[0][1].maxBytes).toBe(
-        maxBytesOf({ mode: "rows" }),
-      );
+    afterAll(() => {
+      server.closeAllConnections();
+      server.close();
     });
 
-    it("refuses a longer answer with what to do, as Caseworking's", async () => {
-      wreck.request.mockReturnValue(pending({ statusCode: 200 }));
-      wreck.read.mockRejectedValue(
-        Boom.entityTooLarge(
-          "Payload content length greater than maximum allowed",
-        ),
+    const wreckFailure = (path, options = {}) =>
+      Wreck.request("POST", `http://127.0.0.1:${path}`, options).then(
+        () => {
+          throw new Error("answered");
+        },
+        (error) => error,
       );
 
-      const error = await failure(
-        queryCwExplore(
-          { v: 4, mode: "rows" },
-          { timeLeftMs: 5000, signal: signal() },
-        ),
+    const failed = (error) => {
+      wreck.request.mockReturnValue(
+        Object.assign(Promise.reject(error), { req: { destroy: vi.fn() } }),
       );
 
-      expect(refusalOf(error)).toBe("ANSWER_TOO_LARGE");
-      expect(error.service).toBe("CW");
-    });
-  });
-
-  describe("a refusal of mongod's", () => {
-    const refusedWith = async (detail) => {
-      wreck.post.mockRejectedValue(
-        httpError(400, {
-          reason: "EXPLORE_QUERY_REFUSED",
-          refusal: "MONGOD_ERROR",
-          detail,
+      return failure(
+        queryCwExplore(BODY, {
+          headers: {},
+          signal: new AbortController().signal,
         }),
       );
-
-      return failure(queryCwExplore({ v: 4 }, { timeLeftMs: 5000 }));
     };
-
-    it("keeps the type mongod named and the column, nothing else", async () => {
-      const error = await refusedWith({
-        fn: "count",
-        type: "string",
-        column: 2,
-        value: "Sentinel",
-      });
-
-      expect(refusalOf(error)).toBe("MONGOD_ERROR");
-      expect(error.service).toBe("CW");
-      expect(error.detail).toEqual({ fn: "count", type: "string", column: 2 });
-    });
 
     it.each([
+      ["it is unreachable", () => wreckFailure("1/x"), "UNREACHABLE"],
       [
-        "a column past the columns",
-        { fn: "count", type: "string", column: 20 },
-        { fn: "count", type: "string", column: null },
+        "it times out",
+        () => wreckFailure(`${port}/slow`, { timeout: 50 }),
+        "TIMED_OUT",
       ],
       [
-        "a column that isn't one",
-        { fn: "count", type: "string", column: "1" },
-        { fn: "count", type: "string", column: null },
+        "it drops the connection",
+        () => wreckFailure(`${port}/reset`),
+        "ERRORED",
       ],
-      ["a type that is no word", { fn: "count", type: "a b", column: 1 }, null],
-      [
-        "an expression it doesn't know",
-        { fn: "sum", type: "string", column: 1 },
-        null,
-      ],
-    ])("reads %s as no more than it can trust", async (_, detail, kept) => {
-      expect((await refusedWith(detail)).detail).toEqual(kept);
-    });
-  });
+    ])("says why when %s", async (_, wreckError, reason) => {
+      const error = await wreckError();
 
-  describe("a documents fetch", () => {
-    const asked = {
-      box: "cw.cases",
-      id: BSON.serialize({ _id: 1 }).toString("base64"),
-      at: [],
-    };
-    const query = {
-      v: 4,
-      mode: "documents",
-      documents: { whole: true, id: true, bytes: 100 },
-      rows: [asked, asked],
-    };
-    const entry = (more) => ({ ...asked, context: null, ...more });
-
-    it("reads documents checked by hand", async () => {
-      const answer = {
-        documents: [
-          entry({ doc: BSON.serialize({ a: 1 }).toString("base64") }),
-          entry({ gone: true }),
-        ],
-      };
-
-      wreck.post.mockResolvedValue({ payload: answer });
-
-      expect(await queryCwExplore(query, { timeLeftMs: 5000 })).toEqual(answer);
-      expect(wreck.post.mock.calls[0][1].maxBytes).toBe(maxBytesOf(query));
-    });
-
-    it.each([
-      [
-        "a document that isn't BSON",
-        [entry({ doc: "AAAA" }), entry({ gone: true })],
-      ],
-      [
-        "more bytes than it asked for, past the first",
-        [
-          entry({
-            doc: BSON.serialize({ a: "x".repeat(90) }).toString("base64"),
-          }),
-          entry({
-            doc: BSON.serialize({ a: "x".repeat(90) }).toString("base64"),
-          }),
-        ],
-      ],
-      ["fewer entries than rows asked", [entry({ gone: true })]],
-      [
-        "an entry for a row it wasn't asked for",
-        [
-          entry({ gone: true }),
-          entry({
-            id: BSON.serialize({ _id: 2 }).toString("base64"),
-            gone: true,
-          }),
-        ],
-      ],
-    ])("says Caseworking errored for %s", async (_, documents) => {
-      wreck.post.mockResolvedValue({ payload: { documents } });
-
-      const error = await failure(queryCwExplore(query, { timeLeftMs: 5000 }));
-
-      expect(error.output.payload).toMatchObject({
+      expect(error.isBoom).toBe(true);
+      expect((await failed(error)).output.payload).toMatchObject({
+        statusCode: 502,
         hop: "CW-BE",
-        reason: "ERRORED",
+        reason,
       });
     });
+  });
+
+  it("ends the request, or the answer, when the read stops", async () => {
+    const res = response();
+    const sent = pending(res);
+    const stop = new AbortController();
+
+    wreck.request.mockReturnValue(sent);
+    await queryCwExplore(BODY, { headers: {}, signal: stop.signal });
+    stop.abort();
+
+    expect(sent.req.destroy).toHaveBeenCalled();
+    expect(res.destroy).toHaveBeenCalled();
+  });
+
+  it("ends at once a read already stopped", async () => {
+    const sent = pending(response());
+    const stop = new AbortController();
+
+    stop.abort();
+    wreck.request.mockReturnValue(sent);
+    await queryCwExplore(BODY, { headers: {}, signal: stop.signal });
+
+    expect(sent.req.destroy).toHaveBeenCalled();
+  });
+
+  it("sends nothing when Caseworking isn't configured", async () => {
+    cwBackend.url = undefined;
+
+    expect(
+      (
+        await failure(
+          queryCwExplore(BODY, {
+            headers: {},
+            signal: new AbortController().signal,
+          }),
+        )
+      ).output.payload,
+    ).toMatchObject({ hop: "CW-BE", reason: "UNREACHABLE" });
+    expect(wreck.request).not.toHaveBeenCalled();
   });
 });
 

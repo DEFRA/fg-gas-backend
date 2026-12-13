@@ -1,5 +1,5 @@
 import { BSON } from "mongodb";
-import { elementsOf, isIdText, valueKeyOf, valuesOf } from "./bson-bytes.js";
+import { elementsOf, isIdText, valueKeyOf } from "../raw-bson/bson-bytes.js";
 import {
   fetchJoined,
   isOwnPath,
@@ -24,7 +24,6 @@ import {
   planOf,
   rowKeyOf,
 } from "./document-read.js";
-import { startOf } from "./document-start.js";
 import { compileWhere } from "./evaluate.js";
 import { readersFor } from "./fields.js";
 import { freely, step } from "./meter.js";
@@ -324,14 +323,10 @@ const EVERY_ROW = { admits: () => true, isUnread: () => false };
 const keptOf = (result) =>
   result.tooLarge
     ? result
-    : {
-        start: startOf(result.doc),
-        printed: { bytes: result.doc.length, values: valuesOf(result.doc) },
-        test: result.test,
-      };
+    : { start: result.start, printed: result.printed, test: result.test };
 
-// Each record's start, cut as it is read, and what it printed whole; the
-// bytes kept, by which it is charged.
+// Each record's start, cut by its store as it is read, and what it printed
+// whole; the bytes kept, by which it is charged.
 const startsFoundOf = () => {
   const found = new Map();
   const isNew = (n) => n !== undefined && !found.has(n);
@@ -532,6 +527,7 @@ const fetchStarts = async (source, query, asked) => {
     settled: new Set(),
     reserve: START_RESERVE_MS,
     charged: chargedByKept,
+    starts: true,
   };
 
   checkBoxes(ctx);
