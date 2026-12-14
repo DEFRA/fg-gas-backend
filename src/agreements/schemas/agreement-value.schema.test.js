@@ -363,7 +363,7 @@ describe("agreementValueSchema", () => {
   );
 
   it.each(["actions", "items"])(
-    "rejects a %s hectare quantity over its Parcel area",
+    "accepts a %s hectare quantity over its Parcel area",
     (entryType) => {
       const value = structuredClone(wmpAgreementValues);
       value[entryType] = [
@@ -376,9 +376,7 @@ describe("agreementValueSchema", () => {
         },
       ];
 
-      expect(validate(value).error?.message).toContain(
-        `${entryType}[0].quantity must not exceed Parcel "AA0108-0114" area`,
-      );
+      expect(validate(value).error).toBeUndefined();
     },
   );
 

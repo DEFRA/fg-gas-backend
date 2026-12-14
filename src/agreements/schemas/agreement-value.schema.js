@@ -298,13 +298,6 @@ const findDateViolation = (agreement) => {
   );
 };
 
-// Add a validator here only when another compatible area unit is evidenced.
-// Unit conversion stays behind this seam rather than leaking into entries.
-const areaQuantityValidators = {
-  ha: (entry, parcel) =>
-    parcel?.area?.unit === "ha" && entry.quantity > parcel.area.quantity,
-};
-
 const findParcelViolation = (agreement) => {
   const parcelsById = new Map(
     (agreement.parcels ?? []).map((parcel) => [parcel.id, parcel]),
@@ -314,23 +307,11 @@ const findParcelViolation = (agreement) => {
     ({ entry }) => entry.parcel && !parcelsById.has(entry.parcel),
   );
 
-  if (danglingReference) {
-    return {
+  return (
+    danglingReference && {
       code: "entry.parcelReference",
       path: danglingReference.path,
       parcel: danglingReference.entry.parcel,
-    };
-  }
-
-  const overArea = entries.find(({ entry }) =>
-    areaQuantityValidators[entry.unit]?.(entry, parcelsById.get(entry.parcel)),
-  );
-
-  return (
-    overArea && {
-      code: "entry.parcelArea",
-      path: overArea.path,
-      parcel: overArea.entry.parcel,
     }
   );
 };
@@ -462,8 +443,6 @@ export const agreementValueSchema = Joi.object({
       "{{#path}}.{{#field}} must be within the Agreement date range",
     "entry.parcelReference":
       '{{#path}}.parcel references unknown Parcel "{{#parcel}}"',
-    "entry.parcelArea":
-      '{{#path}}.quantity must not exceed Parcel "{{#parcel}}" area',
     "lineItem.reference":
       '{{#path}} line item {{#field}} references unknown entry "{{#reference}}"',
     "requirement.subjectReference":
