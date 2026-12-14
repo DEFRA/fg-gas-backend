@@ -63,8 +63,11 @@ const uploadDefinitions = () =>
       "woodland/2.0.0/gas/gas.json",
       "woodland/1.3.0/gas/gas.json",
       "woodland/1.3.1/gas/gas.json",
-      "farm-payments/1.2.6/gas/gas.json",
     ].map((key) => put(key, grantDefinition)),
+    put("farm-payments/1.2.6/gas/gas.json", {
+      ...grantDefinition,
+      code: "frps-private-beta",
+    }),
     put("woodland/1.2.9/gas/gas.json", {
       ...grantDefinition,
       amendablePositions: ["PHASE_PRE_AWARD"],
@@ -97,6 +100,12 @@ const uploadDefinitions = () =>
       code: "another-grant",
     }),
   ]);
+
+const aliasedManifest = [
+  "farm-payments/1.2.6/gas/gas.json",
+  "farm-payments/1.2.6/gas/agreement.json",
+  "farm-payments/1.2.6/metadata.json",
+];
 
 beforeAll(async () => {
   payments.register();
@@ -340,11 +349,7 @@ describe("config broker message flow", () => {
       version: "1.2.6",
       status: "active",
       s3Bucket: BUCKET,
-      manifest: [
-        "farm-payments/1.2.6/gas/gas.json",
-        "farm-payments/1.2.6/gas/agreement.json",
-        "farm-payments/1.2.6/metadata.json",
-      ],
+      manifest: aliasedManifest,
     });
 
     const doc = await configVersionsCol.findOne({
@@ -359,6 +364,22 @@ describe("config broker message flow", () => {
       s3Key: "farm-payments/1.2.6/gas/agreement.json",
       fetchStatus: FetchStatus.Pending,
     });
+  });
+
+  it("skips the publishing grant's own event for an aliased release", async () => {
+    await processConfigVersionUseCase({
+      grantCode: "farm-payments",
+      version: "1.2.6",
+      status: "active",
+      s3Bucket: BUCKET,
+      manifest: aliasedManifest,
+    });
+
+    const doc = await configVersionsCol.findOne({
+      grantCode: "farm-payments",
+      version: "1.2.6",
+    });
+    expect(doc).toBeNull();
   });
 
   it("should reject a config version with invalid semver and create no record", async () => {

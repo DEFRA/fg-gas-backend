@@ -1,43 +1,5 @@
-import { checkAgreementDefinition } from "../../agreements/use-cases/compile-agreement-definition.js";
-import { checkDefinition as checkRegisteredDefinition } from "../../common/config-broker/definition-checks.js";
-import { logger } from "../../common/logger.js";
 import { fetchConfigFile } from "../../common/s3-client.js";
-import { checkGrantDefinition } from "./check-grant-definition.js";
-
-// Building each model is the check: every one throws on a definition its context cannot
-// use. Called directly rather than through the loaders, so nothing is cached and no fetch
-// status is written - we are proving a version is usable, not putting it into service.
-const checks = {
-  grant: ({ definition, version }) => checkGrantDefinition(definition, version),
-  agreement: ({ definition, grantCode, version }) =>
-    checkAgreementDefinition(definition, grantCode, version),
-  payment: (context) => checkRegisteredDefinition("payment", context),
-  requirements: (context) => checkRegisteredDefinition("requirements", context),
-};
-
-const checkDefinition = async ({
-  definitionType,
-  s3Key,
-  s3Bucket,
-  grantCode,
-  version,
-}) => {
-  const definition = await fetchConfigFile(s3Bucket, s3Key);
-
-  try {
-    checks[definitionType]({ definition, grantCode, version });
-  } catch (error) {
-    // The error is interpolated, not passed as a field. A Boom error serialises to
-    // error.output, error.isBoom and friends, which do not match the CDP log schema, and a
-    // log that does not match is rejected whole rather than trimmed. event.action is in the
-    // schema, so it stays.
-    logger.error(
-      { event: { action: "config-definition-check-failed" } },
-      `The ${definitionType} definition for ${grantCode}@${version} cannot be used: ${error.name}: ${error.message}`,
-    );
-    throw error;
-  }
-};
+import { checkConfigDefinition } from "./check-config-definition.js";
 
 // Run before the version is recorded, so a definition nothing can use never becomes
 // something a grant, agreement or payment later resolves to. Stops at the first failure.
@@ -49,19 +11,13 @@ export const validateConfigDefinitions = async ({
   s3Bucket,
   s3Keys,
 }) => {
-  for (const definitionType of [
-    "grant",
-    "agreement",
-    "payment",
-    "requirements",
-  ]) {
+  for (const definitionType of ["agreement", "payment", "requirements"]) {
     const s3Key = s3Keys[definitionType];
 
     if (s3Key) {
-      await checkDefinition({
+      checkConfigDefinition({
         definitionType,
-        s3Key,
-        s3Bucket,
+        definition: await fetchConfigFile(s3Bucket, s3Key),
         grantCode,
         version,
       });
