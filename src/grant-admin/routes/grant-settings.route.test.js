@@ -92,10 +92,28 @@ beforeEach(() => {
         grant_settings: {
           findOne: async ({ grantCode }) =>
             documents.find((d) => d.grantCode === grantCode) ?? null,
-          updateOne: async ({ grantCode }, update) => {
-            const record = documents.find((d) => d.grantCode === grantCode);
-            if (record) Object.assign(record, update.$set);
-            else documents.push({ grantCode, ...update.$set });
+          updateOne: async (filter, update, options) => {
+            const atRevision = (d) =>
+              d.grantCode === filter.grantCode &&
+              (filter.revision.$in
+                ? filter.revision.$in.includes(d.revision ?? null)
+                : d.revision === filter.revision);
+            const record = documents.find(atRevision);
+            if (record) {
+              Object.assign(record, update.$set);
+              record.revision = (record.revision ?? 0) + 1;
+              return { matchedCount: 1, upsertedCount: 0 };
+            }
+            if (!options.upsert) return { matchedCount: 0, upsertedCount: 0 };
+            if (documents.some((d) => d.grantCode === filter.grantCode)) {
+              throw Object.assign(new Error("duplicate key"), { code: 11000 });
+            }
+            documents.push({
+              grantCode: filter.grantCode,
+              ...update.$set,
+              revision: 1,
+            });
+            return { matchedCount: 0, upsertedCount: 1 };
           },
         },
       })[name],
@@ -118,22 +136,35 @@ beforeEach(() => {
 });
 const get = () =>
   withRequestContext({}, () => server.inject({ method: "GET", url, headers }));
-const put = (open) =>
+const put = (open, revision = 0) =>
   withRequestContext({}, () =>
-    server.inject({ method: "PUT", url, headers, payload: { open } }),
+    server.inject({
+      method: "PUT",
+      url,
+      headers,
+      payload: { open, revision },
+    }),
   );
 
 describe("grant settings HTTP interface", () => {
   it("reports a grant with no settings as closed without creating a record", async () => {
     const response = await get();
     expect(response.statusCode).toBe(200);
-    expect(response.result).toEqual({ grantCode: "woodland", open: false });
+    expect(response.result).toEqual({
+      grantCode: "woodland",
+      open: false,
+      revision: 0,
+    });
     expect(documents).toEqual([]);
     expect(response.headers["cache-control"]).toBe("no-store");
   });
   it("opens the grant on first save and uses the existing identifier rules", async () => {
     expect((await put(true)).statusCode).toBe(200);
-    expect((await get()).result).toEqual({ grantCode: "woodland", open: true });
+    expect((await get()).result).toEqual({
+      grantCode: "woodland",
+      open: true,
+      revision: 1,
+    });
     await expect(checkGrantAllowListUseCase(applicant)).resolves.toEqual({
       allowed: true,
     });
@@ -144,12 +175,12 @@ describe("grant settings HTTP interface", () => {
 
   it("can close and reopen without losing identifier restrictions or changing other grants", async () => {
     documents.push({ grantCode: "other", open: true });
-    await put(true);
-    await put(false);
+    await put(true, 0);
+    await put(false, 1);
     await expect(checkGrantAllowListUseCase(applicant)).resolves.toEqual({
       allowed: false,
     });
-    await put(true);
+    await put(true, 2);
     await expect(checkGrantAllowListUseCase(applicant)).resolves.toEqual({
       allowed: true,
     });
@@ -158,7 +189,7 @@ describe("grant settings HTTP interface", () => {
     ).resolves.toEqual({ allowed: false });
     expect(documents).toEqual([
       { grantCode: "other", open: true },
-      { grantCode: "woodland", open: true },
+      { grantCode: "woodland", open: true, revision: 3 },
     ]);
   });
   it.each([undefined, null, "true", "false", 0, 1])(
@@ -200,11 +231,86 @@ describe("grant settings HTTP interface", () => {
         ],
         details: {
           caller: "fg-grants-platform-admin",
-          oldSettings: { grantCode: "woodland", open: false },
-          newSettings: { grantCode: "woodland", open: true },
+          oldSettings: { grantCode: "woodland", open: false, revision: 0 },
+          newSettings: { grantCode: "woodland", open: true, revision: 1 },
         },
       }),
       session,
+    );
+  });
+  it.each([
+    ["text", "0"],
+    ["fractional", 0.5],
+    ["negative", -1],
+    ["null", null],
+  ])("rejects a %s revision as 400 with no errorCode", async (_, revision) => {
+    const response = await put(true, revision);
+    expect(response.statusCode).toBe(400);
+    expect(response.result.errorCode).toBeUndefined();
+    expect(documents).toEqual([]);
+  });
+  it("rejects a missing revision as 400 with no errorCode", async () => {
+    const response = await withRequestContext({}, () =>
+      server.inject({
+        method: "PUT",
+        url,
+        headers,
+        payload: { open: true },
+      }),
+    );
+    expect(response.statusCode).toBe(400);
+    expect(response.result.errorCode).toBeUndefined();
+    expect(documents).toEqual([]);
+  });
+  it("refuses a stale revision with 409 and the latest settings, saving nothing", async () => {
+    documents.push({ grantCode: "woodland", open: true, revision: 6 });
+    const response = await put(false, 5);
+    expect(response.statusCode).toBe(409);
+    expect(response.result).toMatchObject({
+      errorCode: "GRANT_SETTINGS_CHANGED",
+      details: {
+        current: { grantCode: "woodland", open: true, revision: 6 },
+      },
+    });
+    expect(documents).toEqual([
+      { grantCode: "woodland", open: true, revision: 6 },
+    ]);
+  });
+  it("refuses revision 0 once settings exist", async () => {
+    documents.push({ grantCode: "woodland", open: true, revision: 1 });
+    expect((await put(false, 0)).statusCode).toBe(409);
+  });
+  it("treats settings stored before revisions existed as revision 0", async () => {
+    documents.push({ grantCode: "woodland", open: true });
+    expect((await get()).result.revision).toBe(0);
+    expect((await put(false, 0)).result).toEqual({
+      grantCode: "woodland",
+      open: false,
+      revision: 1,
+    });
+  });
+  it("checks access before the revision", async () => {
+    roles = ["ROLE_OTHER_ADMIN"];
+    documents.push({ grantCode: "woodland", open: true, revision: 6 });
+    expect((await put(false, 5)).statusCode).toBe(403);
+  });
+  it("checks the revision before the rules", async () => {
+    documents.push({ grantCode: "woodland", open: true, revision: 6 });
+    const response = await put(false, 5);
+    expect(response.result.errorCode).toBe("GRANT_SETTINGS_CHANGED");
+  });
+  it("audits a refused stale save with the conflict code", async () => {
+    documents.push({ grantCode: "woodland", open: true, revision: 6 });
+    await put(false, 5);
+    expect(writeAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "failure",
+        details: {
+          caller: "fg-grants-platform-admin",
+          errorCode: "GRANT_SETTINGS_CHANGED",
+        },
+      }),
+      null,
     );
   });
   it("does not persist settings when the success audit fails", async () => {

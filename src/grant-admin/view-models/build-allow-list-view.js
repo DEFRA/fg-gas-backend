@@ -118,7 +118,12 @@ const toAllowListErrorSummary = (errors) =>
  * the submission and GAS's validation `details`. `submitted`/`details` are
  * both omitted for the plain view (GET) case.
  */
-export const buildAllowListView = ({ allowList, submitted, details }) => {
+export const buildAllowListView = ({
+  allowList,
+  submitted,
+  details,
+  revision = allowList?.revision,
+}) => {
   const errors = details
     ? toAllowListFieldErrors(parseAllowListForm(submitted), details)
     : [];
@@ -126,5 +131,6 @@ export const buildAllowListView = ({ allowList, submitted, details }) => {
   return {
     ...toAllowListForm(allowList, submitted, errors),
     errorSummary: toAllowListErrorSummary(errors),
+    revision,
   };
 };

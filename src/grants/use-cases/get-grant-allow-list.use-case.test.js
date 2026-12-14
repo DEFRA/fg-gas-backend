@@ -3,13 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withTransaction } from "../../common/with-transaction.js";
 import { writeAuditEvent } from "../../events/write-audit-event.js";
 import { GrantAllowList } from "../models/grant-allow-list.js";
+import { GrantSettings } from "../models/grant-settings.js";
 import { findByGrantCode } from "../repositories/grant-allow-list.repository.js";
+import { findByGrantCode as findSettings } from "../repositories/grant-settings.repository.js";
 import { resolveGrantAdministration } from "./resolve-grant-administration.use-case.js";
 import { getGrantAllowListUseCase } from "./get-grant-allow-list.use-case.js";
 
 vi.mock("../../common/with-transaction.js");
 vi.mock("../../events/write-audit-event.js");
 vi.mock("../repositories/grant-allow-list.repository.js");
+vi.mock("../repositories/grant-settings.repository.js");
 vi.mock("./resolve-grant-administration.use-case.js");
 
 const session = { id: "audit-session" };
@@ -33,6 +36,9 @@ describe("getGrantAllowListUseCase", () => {
       admin: { role: "ROLE_WOODLAND_ADMIN" },
     });
     findByGrantCode.mockResolvedValue(stored);
+    findSettings.mockResolvedValue(
+      new GrantSettings({ grantCode: "woodland", open: true, revision: 5 }),
+    );
   });
 
   it("does not read identifiers when grant administration is denied", async () => {
@@ -45,9 +51,10 @@ describe("getGrantAllowListUseCase", () => {
   });
 
   it("asserts grant existence before reading and returns stored data", async () => {
-    await expect(getGrantAllowListUseCase(args)).resolves.toEqual(
-      stored.toJSON(),
-    );
+    await expect(getGrantAllowListUseCase(args)).resolves.toEqual({
+      ...stored.toJSON(),
+      revision: 5,
+    });
 
     expect(resolveGrantAdministration).toHaveBeenCalledWith(args);
     expect(findByGrantCode).toHaveBeenCalledWith("woodland");
@@ -58,10 +65,12 @@ describe("getGrantAllowListUseCase", () => {
 
   it("returns an unrestricted representation when nothing is stored", async () => {
     findByGrantCode.mockResolvedValue(null);
+    findSettings.mockResolvedValue(null);
 
     await expect(getGrantAllowListUseCase(args)).resolves.toEqual({
       grantCode: "woodland",
       global: { sbi: [], crn: [] },
+      revision: 0,
     });
   });
 
@@ -85,6 +94,9 @@ describe("allow-list read auditing", () => {
       admin: { role: "ROLE_WOODLAND_ADMIN" },
     });
     findByGrantCode.mockResolvedValue(stored);
+    findSettings.mockResolvedValue(
+      new GrantSettings({ grantCode: "woodland", open: true, revision: 5 }),
+    );
   });
 
   it("records the returned lists and protective monitoring metadata", async () => {
