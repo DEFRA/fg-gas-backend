@@ -12,6 +12,21 @@ const aGrant = (startDate) =>
   });
 
 describe("GrantDocument", () => {
+  it("stores who may change requirements", () => {
+    const requirements = { requiredRoles: { allOf: ["ROLE_REQS"], anyOf: [] } };
+    const grant = new Grant({
+      code: "woodland",
+      version: "1.0.0",
+      metadata: { description: "Woodland", startDate: "2026-04-01T00:00:00Z" },
+      actions: [],
+      phases: [],
+      requirements,
+    });
+
+    expect(grant.requirements).toEqual(requirements);
+    expect(new GrantDocument(grant).requirements).toEqual(requirements);
+  });
+
   it("stores a start date published as Mongo extended JSON as the ISO string of its instant", () => {
     expect(
       new GrantDocument(aGrant({ $date: "2100-01-01T00:00:00Z" })).metadata,

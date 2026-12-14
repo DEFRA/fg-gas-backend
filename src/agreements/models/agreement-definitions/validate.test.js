@@ -51,6 +51,37 @@ describe("validateAgreementDefinition", () => {
     );
   });
 
+  it.each([
+    ["says the applicant sees it", { applicantVisible: true }],
+    ["leaves the applicant seeing it by default", {}],
+  ])(
+    "throws when a state whose requirements can change %s",
+    (_name, visibility) => {
+      const definition = structuredClone(pmfAgreementDefinition);
+      const { applicantVisible, ...offered } = definition.states.offered;
+      definition.states.offered = {
+        ...offered,
+        ...visibility,
+        requirementsEditable: true,
+      };
+
+      expect(() => validateAgreementDefinition(definition)).toThrow(
+        /"states.offered.applicantVisible" must be false where requirementsEditable is true/,
+      );
+    },
+  );
+
+  it("accepts a state whose requirements can change that the applicant does not see", () => {
+    const definition = structuredClone(pmfAgreementDefinition);
+    definition.states.offered = {
+      ...definition.states.offered,
+      applicantVisible: false,
+      requirementsEditable: true,
+    };
+
+    expect(() => validateAgreementDefinition(definition)).not.toThrow();
+  });
+
   it("throws when an action target does not match any state", () => {
     const definition = structuredClone(pmfAgreementDefinition);
     definition.states.offered.on.accept.target = "also-missing";

@@ -43,6 +43,7 @@ export class GrantDocument {
     this.entitlementTemplates = grant.entitlementTemplates;
     this.pages = grant.pages;
     this.claims = grant.claims;
+    this.requirements = grant.requirements;
     this.admin = grant.admin;
   }
 }

@@ -6,8 +6,10 @@ const buildApplicationClaimsView = ({
   claimableEntitlements,
   claimsRequiredRoles,
   access,
+  availableTabs,
 }) => ({
   banner,
+  availableTabs,
   availableEntitlements: creationOptions.map(toAvailableEntitlement),
   claimableEntitlements: claimableEntitlements.map(toEntitlement),
   claimsRequiredRoles,

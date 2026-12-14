@@ -27,5 +27,8 @@ export const agreementsSource = {
     { path: "totalAmountPence", type: "number" },
     { path: "actions.code", type: "text" },
     { path: "actions.quantity", type: "number" },
+    { path: "requirements.templateCode", type: "text" },
+    { path: "requirements.status", type: "text" },
+    { path: "requirements.included", type: "boolean" },
   ],
 };

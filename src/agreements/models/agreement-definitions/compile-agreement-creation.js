@@ -1,5 +1,6 @@
 import Boom from "@hapi/boom";
 import { agreementValueSchema } from "../../schemas/agreement-value.schema.js";
+import { AgreementLifecycle } from "../agreement-lifecycle.js";
 import { Agreement } from "../agreement.js";
 import { materialiseCreationIdentities } from "../materialise-agreement-identities.js";
 import { compileCreationMappings } from "./compile-creation-mappings.js";
@@ -58,8 +59,9 @@ export const compileAgreementCreation = (
   { generateAgreementNumber, runProcesses },
 ) => {
   const resolveCreationMappings = compileCreationMappings(definition);
+  const lifecycle = new AgreementLifecycle(definition);
 
-  return async ({ input, execution }) => {
+  return async ({ input, execution, requirementsDefinition }) => {
     assertDefinitionMatchesInput(definition, input);
     assertCorrelationId(execution);
 
@@ -88,6 +90,8 @@ export const compileAgreementCreation = (
       identifiers: input.identifiers,
       values,
       state: definition.create.target,
+      lifecycle,
+      requirementsDefinition,
     });
   };
 };

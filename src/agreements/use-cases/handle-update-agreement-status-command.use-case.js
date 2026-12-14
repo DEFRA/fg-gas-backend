@@ -1,7 +1,10 @@
 import { logger } from "../../common/logger.js";
+import { saveEvents } from "../../events/index.js";
+import { IncompleteAgreementRequirementsError } from "../models/incomplete-agreement-requirements.error.js";
 import { InvalidAgreementTransitionError } from "../models/invalid-agreement-transition.error.js";
 import { findVersionByIdempotencyKey } from "../repositories/agreement.repository.js";
 import { recordAgreementActionFailure } from "../services/agreement-audit.js";
+import { createAgreementPublications } from "../services/integrations/create-publications.js";
 import {
   commitAgreementAction,
   isAgreementActionConcurrencyLoss,
@@ -62,7 +65,34 @@ const isRejectedTransition = (error) =>
   error instanceof InvalidAgreementTransitionError ||
   (error.isBoom && error.output.statusCode === preconditionFailedStatusCode);
 
-const reportRejectedTransition = (error, command, agreement) => {
+// The agreement stays as it is until its requirements are complete, and its
+// unchanged status tells Grants it is not ready for the transition.
+const reportNotReady = async (error, command, agreement) => {
+  await saveEvents(createAgreementPublications(["lifecycle"], agreement));
+
+  logger.warn(
+    {
+      event: { action: "agreement-not-ready" },
+      agreementNumber: agreement.agreementNumber,
+      clientRef: agreement.clientRef,
+      incompleteIds: error.incompleteIds,
+    },
+    `Agreement ${agreement.agreementNumber} not ready to be ${command.data.status}: ${error.incompleteIds.length} incomplete requirements (${error.incompleteIds.join(", ")})`,
+  );
+};
+
+// Only a command that asks for it is reported as not ready. Any
+// other they refuse is a definition that shows the applicant an incomplete
+// agreement, so it fails.
+const isNotReady = (error, command) =>
+  error instanceof IncompleteAgreementRequirementsError &&
+  command.data.reportIfNotReady === true;
+
+const reportRejectedTransition = async (error, command, agreement) => {
+  if (isNotReady(error, command)) {
+    await reportNotReady(error, command, agreement);
+    return;
+  }
   if (!isRejectedTransition(error)) {
     throw error;
   }

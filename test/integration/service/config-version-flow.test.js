@@ -3,14 +3,19 @@ import { MongoClient } from "mongodb";
 import { readFileSync } from "node:fs";
 import { env } from "node:process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { agreements } from "../../../src/agreements/index.js";
+import { loadRequirementsDefinition } from "../../../src/agreements/use-cases/load-requirements-definition.js";
 import { config } from "../../../src/common/config.js";
 import { updateDefinitionFetchStatus } from "../../../src/common/config-broker/config-catalog.repository.js";
+import { isRetryableFailure } from "../../../src/events/retryable.js";
 import { FetchStatus } from "../../../src/grants/models/config-version.js";
 import { processConfigVersionUseCase } from "../../../src/grants/use-cases/process-config-version.use-case.js";
 import { payments } from "../../../src/payments/index.js";
+import { requirementsDefinition } from "../../helpers/requirements.js";
 
 let client;
 let configVersionsCol;
+let requirementDefinitionsCol;
 
 const BUCKET = "config-broker-local";
 
@@ -32,6 +37,7 @@ const paymentDefinition = seedFixture("woodland/1.39.1/gas/payment.json");
 const agreementDefinition = seedFixture(
   "pigs-might-fly/1.0.0/gas/agreement.json",
 );
+const woodlandRequirements = { ...requirementsDefinition, code: "woodland" };
 
 const put = (key, definition) =>
   s3Client.send(
@@ -55,6 +61,8 @@ const uploadDefinitions = () =>
       "woodland/1.2.7/gas/gas.json",
       "woodland/1.2.8/gas/gas.json",
       "woodland/2.0.0/gas/gas.json",
+      "woodland/1.3.0/gas/gas.json",
+      "woodland/1.3.1/gas/gas.json",
       "farm-payments/1.2.6/gas/gas.json",
     ].map((key) => put(key, grantDefinition)),
     put("woodland/1.2.9/gas/gas.json", {
@@ -74,6 +82,16 @@ const uploadDefinitions = () =>
       code: "frps-private-beta",
     }),
     put("woodland/1.2.7/gas/payment.json", paymentDefinition),
+    put("woodland/1.3.0/gas/requirements.json", woodlandRequirements),
+    put("woodland/1.3.1/gas/requirements.json", {
+      ...woodlandRequirements,
+      templates: [
+        {
+          ...woodlandRequirements.templates[0],
+          components: [{ component: "paragraph", text: "{{undeclared}}" }],
+        },
+      ],
+    }),
     put("woodland/1.2.8/gas/payment.json", {
       ...paymentDefinition,
       code: "another-grant",
@@ -82,9 +100,13 @@ const uploadDefinitions = () =>
 
 beforeAll(async () => {
   payments.register();
+  agreements.register({ route: () => undefined });
   client = await MongoClient.connect(env.MONGO_URI);
   const db = client.db(env.MONGO_DATABASE);
   configVersionsCol = db.collection("config_versions");
+  requirementDefinitionsCol = db.collection(
+    "agreements__requirement_definitions",
+  );
   await uploadDefinitions();
 });
 
@@ -167,6 +189,77 @@ describe("config broker message flow", () => {
       fetchAttempts: 0,
     });
     expect(doc.definitions.agreement).toBeUndefined();
+  });
+
+  it("records an optional Requirements definition, stored once it is first used", async () => {
+    const version = "1.3.0";
+    const s3Key = `woodland/${version}/gas/requirements.json`;
+
+    await processConfigVersionUseCase({
+      grantCode: "woodland",
+      version,
+      status: "active",
+      s3Bucket: BUCKET,
+      manifest: [`woodland/${version}/gas/gas.json`, s3Key],
+    });
+
+    const recorded = await configVersionsCol.findOne({
+      grantCode: "woodland",
+      version,
+    });
+    expect(recorded.definitions.requirements).toMatchObject({
+      s3Key,
+      fetchStatus: FetchStatus.Pending,
+      fetchAttempts: 0,
+    });
+    expect(await requirementDefinitionsCol.countDocuments()).toBe(0);
+
+    const loaded = await loadRequirementsDefinition({
+      code: "woodland",
+      configVersion: version,
+      resolution: "exact",
+    });
+
+    expect(loaded.configVersion).toBe(version);
+    expect(loaded.templates.map(({ code }) => code)).toContain(
+      "ACT_DELIVERY_STANDARD",
+    );
+    const fetched = await configVersionsCol.findOne({
+      grantCode: "woodland",
+      version,
+    });
+    expect(fetched.definitions.requirements).toMatchObject({
+      s3Key,
+      fetchStatus: FetchStatus.Fetched,
+      fetchError: null,
+    });
+    const stored = await requirementDefinitionsCol.findOne({
+      code: "woodland",
+      version,
+    });
+    expect(stored.definition).toStrictEqual(woodlandRequirements);
+  });
+
+  it("refuses a version whose Requirements definition is invalid, permanently", async () => {
+    const version = "1.3.1";
+
+    const error = await processConfigVersionUseCase({
+      grantCode: "woodland",
+      version,
+      status: "active",
+      s3Bucket: BUCKET,
+      manifest: [
+        `woodland/${version}/gas/gas.json`,
+        `woodland/${version}/gas/requirements.json`,
+      ],
+    }).catch((e) => e);
+
+    expect(error.message).toContain("undeclared");
+    expect(isRetryableFailure(error)).toBe(false);
+    await expect(
+      configVersionsCol.findOne({ grantCode: "woodland", version }),
+    ).resolves.toBeNull();
+    expect(await requirementDefinitionsCol.countDocuments()).toBe(0);
   });
 
   it("rejects an unusable Payment definition before recording its version", async () => {

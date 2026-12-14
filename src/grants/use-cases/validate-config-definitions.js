@@ -12,6 +12,7 @@ const checks = {
   agreement: ({ definition, grantCode, version }) =>
     checkAgreementDefinition(definition, grantCode, version),
   payment: (context) => checkRegisteredDefinition("payment", context),
+  requirements: (context) => checkRegisteredDefinition("requirements", context),
 };
 
 const checkDefinition = async ({
@@ -48,7 +49,12 @@ export const validateConfigDefinitions = async ({
   s3Bucket,
   s3Keys,
 }) => {
-  for (const definitionType of ["grant", "agreement", "payment"]) {
+  for (const definitionType of [
+    "grant",
+    "agreement",
+    "payment",
+    "requirements",
+  ]) {
     const s3Key = s3Keys[definitionType];
 
     if (s3Key) {

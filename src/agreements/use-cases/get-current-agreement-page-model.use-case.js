@@ -2,7 +2,7 @@ import { logger } from "../../common/logger.js";
 import { withAudit } from "../../events/with-audit.js";
 import { buildAgreementViewAudit } from "../services/agreement-audit.js";
 import { buildAgreementPageModel } from "../services/build-agreement-page-model.js";
-import { loadCurrentAgreementContext } from "./load-current-agreement-context.js";
+import { loadApplicantAgreementContext } from "./load-current-agreement-context.js";
 
 const getCurrentAgreementPageModel = async ({
   agreementNumber,
@@ -17,7 +17,7 @@ const getCurrentAgreementPageModel = async ({
   );
 
   const { agreement, agreementDefinition, etag } =
-    await loadCurrentAgreementContext({
+    await loadApplicantAgreementContext({
       agreementNumber,
       code,
       clientRef,

@@ -263,6 +263,7 @@ describe("processConfigVersionUseCase", () => {
         grant: "woodland/1.2.3/gas/gas.next.json",
         agreement: "woodland/1.2.3/gas/agreement.json",
         payment: "woodland/1.2.3/gas/payment.json",
+        requirements: null,
       });
       expect(mockUpsert).toHaveBeenCalledWith(expect.anything(), {
         agreementS3Key: "woodland/1.2.3/gas/agreement.json",
@@ -288,6 +289,7 @@ describe("processConfigVersionUseCase", () => {
         grant: "woodland/1.2.3/gas/gas.json",
         agreement: "woodland/1.2.3/gas/agreement.json",
         payment: "woodland/1.2.3/gas/payment.json",
+        requirements: null,
       });
       expect(mockUpsert.mock.calls[0][0].s3Key).toBe(
         "woodland/1.2.3/gas/gas.json",
@@ -383,6 +385,7 @@ describe("processConfigVersionUseCase", () => {
         "woodland/1.2.3/gas/gas.json",
         "woodland/1.2.3/gas/agreement.json",
         "woodland/1.2.3/gas/payment.json",
+        "woodland/1.2.3/gas/requirements.json",
       ]);
 
       expect(mockValidateConfigDefinitions).toHaveBeenCalledWith({
@@ -393,6 +396,7 @@ describe("processConfigVersionUseCase", () => {
           grant: "woodland/1.2.3/gas/gas.json",
           agreement: "woodland/1.2.3/gas/agreement.json",
           payment: "woodland/1.2.3/gas/payment.json",
+          requirements: "woodland/1.2.3/gas/requirements.json",
         },
       });
     });
@@ -404,6 +408,7 @@ describe("processConfigVersionUseCase", () => {
         grant: "woodland/1.2.3/gas/gas.json",
         agreement: null,
         payment: null,
+        requirements: null,
       });
     });
 

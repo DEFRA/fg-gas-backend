@@ -37,6 +37,7 @@ export class Grant {
     // is written.
     pages,
     claims,
+    requirements,
     admin,
   }) {
     this.code = code;
@@ -55,6 +56,7 @@ export class Grant {
     );
     this.pages = pages;
     this.claims = claims;
+    this.requirements = requirements;
     this.admin = admin;
 
     this.#assertActionsIsArray();

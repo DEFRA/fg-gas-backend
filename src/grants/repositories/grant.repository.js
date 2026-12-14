@@ -30,6 +30,7 @@ export const toGrant = (doc) =>
     // reads as "absent" only if it arrives undefined.
     pages: optionalBlock(doc.pages),
     claims: optionalBlock(doc.claims),
+    requirements: optionalBlock(doc.requirements),
     admin: optionalBlock(doc.admin),
   });
 

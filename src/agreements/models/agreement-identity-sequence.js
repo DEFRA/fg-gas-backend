@@ -35,3 +35,10 @@ export const resolveAgreementIdentitySequence = (values) =>
 
 export const nextAgreementIdentityOrdinal = (agreement, namespace) =>
   resolveAgreementIdentitySequence(agreement)[namespace] + 1;
+
+// Requirements are never deleted, so the highest one is the high-water mark.
+export const nextRequirementOrdinal = ({ requirements }) =>
+  Math.max(
+    0,
+    ...(requirements ?? []).map(({ id }) => identityOrdinal(id, "requirement")),
+  ) + 1;

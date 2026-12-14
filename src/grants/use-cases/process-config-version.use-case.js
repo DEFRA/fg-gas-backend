@@ -92,6 +92,11 @@ const applyConfigVersion = async (eventData) => {
 
   const agreementS3Key = findDefinitionKey(manifest, "agreement.json", variant);
   const paymentS3Key = findDefinitionKey(manifest, "payment.json", variant);
+  const requirementsS3Key = findDefinitionKey(
+    manifest,
+    "requirements.json",
+    variant,
+  );
 
   // Checked before the version is recorded, so a definition nothing can use never becomes
   // something a grant, agreement or payment later resolves to.
@@ -103,6 +108,7 @@ const applyConfigVersion = async (eventData) => {
       grant: s3Key,
       agreement: agreementS3Key,
       payment: paymentS3Key,
+      requirements: requirementsS3Key,
     },
   });
 
@@ -117,6 +123,7 @@ const applyConfigVersion = async (eventData) => {
   await upsert(configVersion, {
     ...(agreementS3Key && { agreementS3Key }),
     ...(paymentS3Key && { paymentS3Key }),
+    ...(requirementsS3Key && { requirementsS3Key }),
   });
 
   logger.info(

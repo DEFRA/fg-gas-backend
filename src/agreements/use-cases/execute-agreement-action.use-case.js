@@ -21,7 +21,7 @@ import { applyActionValidation } from "../services/apply-action-validation.js";
 import { buildAgreementPageModel } from "../services/build-agreement-page-model.js";
 import { createAgreementPublications } from "../services/integrations/create-publications.js";
 import { loadCurrentAgreementActionContext } from "./load-current-agreement-action-context.js";
-import { loadCurrentAgreementContext } from "./load-current-agreement-context.js";
+import { loadApplicantAgreementContext } from "./load-current-agreement-context.js";
 import { loadAgreementForAction } from "./load-current-agreement.js";
 
 const currentAgreementLocation = "/agreements/current";
@@ -35,17 +35,26 @@ const staleError = (etag) => {
   return error;
 };
 
-// Preserve the stale response even when its ETag cannot be rebuilt.
-const staleEtag = async (agreement) => {
+const notFoundStatusCode = 404;
+
+const isNotFound = (error) =>
+  error.isBoom && error.output.statusCode === notFoundStatusCode;
+
+// The applicant is answered as if an agreement they may no longer see did not
+// exist; otherwise as stale, even when its ETag cannot be rebuilt.
+const staleAnswer = async (agreement) => {
   try {
-    const { etag } = await loadCurrentAgreementContext({ agreement });
-    return etag;
+    const { etag } = await loadApplicantAgreementContext({ agreement });
+    return staleError(etag);
   } catch (error) {
+    if (isNotFound(error)) {
+      return error;
+    }
     logger.warn(
       error,
       `Could not build stale ETag for ${agreement.agreementNumber}`,
     );
-    return null;
+    return staleError(null);
   }
 };
 
@@ -190,7 +199,7 @@ const resolveConcurrentUpdate = async (options) => {
   if (!agreement) {
     throw concurrencyLoss(Boom.notFound("Agreement not found"));
   }
-  throw concurrencyLoss(staleError(await staleEtag(agreement)));
+  throw concurrencyLoss(await staleAnswer(agreement));
 };
 
 const toConcurrentOptions = (options) => ({

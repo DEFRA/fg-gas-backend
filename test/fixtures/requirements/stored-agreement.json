@@ -1,0 +1,761 @@
+{
+  "_id": "EGR632111524",
+  "agreementNumber": "EGR632111524",
+  "version": 10,
+  "code": "example-grant-with-requirements",
+  "clientRef": "egr-gate-1208-182535",
+  "configVersion": "1.0.2",
+  "correlationId": "04a3401c-99c9-4def-8d3b-15d4406f6ddd",
+  "identifiers": {
+    "sbi": "902830951",
+    "frn": "1101234567",
+    "crn": "1100000001"
+  },
+  "schemeCode": "CSHT",
+  "name": "Synthetic Broad Ash Farm Ltd CSHT",
+  "applicant": {
+    "business": {
+      "name": "Synthetic Broad Ash Farm Ltd",
+      "address": {
+        "line1": "1 Example Lane",
+        "line2": "Fieldbury",
+        "city": "Testshire",
+        "postalCode": "TE1 1ST"
+      }
+    },
+    "customer": {
+      "name": {
+        "first": "Sam",
+        "last": "Example"
+      }
+    }
+  },
+  "application": {
+    "applicant": {
+      "business": {
+        "name": "Synthetic Broad Ash Farm Ltd",
+        "address": {
+          "line1": "1 Example Lane",
+          "line2": "Fieldbury",
+          "city": "Testshire",
+          "postalCode": "TE1 1ST"
+        }
+      },
+      "customer": {
+        "name": {
+          "first": "Sam",
+          "last": "Example"
+        }
+      }
+    },
+    "parcels": [
+      {
+        "sheetId": "SD7712",
+        "parcelId": "9849",
+        "area": 0.8421
+      },
+      {
+        "sheetId": "SD7712",
+        "parcelId": "5490",
+        "area": 1.265
+      },
+      {
+        "sheetId": "SD7713",
+        "parcelId": "9534",
+        "area": 0.531
+      }
+    ],
+    "actions": [
+      {
+        "code": "CGS22",
+        "sheetId": "SD7712",
+        "parcelId": "9849",
+        "quantity": 0.8421
+      },
+      {
+        "code": "CGS24",
+        "sheetId": "SD7712",
+        "parcelId": "9849",
+        "quantity": 0.8421
+      },
+      {
+        "code": "CSP17",
+        "sheetId": "SD7712",
+        "parcelId": "9849",
+        "quantity": 0.8421
+      },
+      {
+        "code": "CSP6",
+        "sheetId": "SD7712",
+        "parcelId": "9849",
+        "quantity": 0.8421
+      },
+      {
+        "code": "CGS22",
+        "sheetId": "SD7712",
+        "parcelId": "5490",
+        "quantity": 1.1
+      },
+      {
+        "code": "CSP17",
+        "sheetId": "SD7712",
+        "parcelId": "5490",
+        "quantity": 1.1
+      },
+      {
+        "code": "CSP6",
+        "sheetId": "SD7712",
+        "parcelId": "5490",
+        "quantity": 1.1
+      },
+      {
+        "code": "CGS26",
+        "sheetId": "SD7713",
+        "parcelId": "9534",
+        "quantity": 0.531
+      },
+      {
+        "code": "CSP17",
+        "sheetId": "SD7713",
+        "parcelId": "9534",
+        "quantity": 0.531
+      },
+      {
+        "code": "CSP6",
+        "sheetId": "SD7713",
+        "parcelId": "9534",
+        "quantity": 0.531
+      }
+    ],
+    "capitalItems": [
+      {
+        "code": "BN12",
+        "sheetId": "SD7713",
+        "parcelId": "9534",
+        "quantity": 12
+      },
+      {
+        "code": "FG12",
+        "sheetId": "SD7713",
+        "parcelId": "9534",
+        "quantity": 1
+      }
+    ]
+  },
+  "startDate": "2027-01-01",
+  "endDate": "2031-12-31",
+  "parcels": [
+    {
+      "id": "SD7712-9849",
+      "sheetId": "SD7712",
+      "parcelId": "9849",
+      "area": {
+        "quantity": 0.8421,
+        "unit": "ha"
+      }
+    },
+    {
+      "id": "SD7712-5490",
+      "sheetId": "SD7712",
+      "parcelId": "5490",
+      "area": {
+        "quantity": 1.265,
+        "unit": "ha"
+      }
+    },
+    {
+      "id": "SD7713-9534",
+      "sheetId": "SD7713",
+      "parcelId": "9534",
+      "area": {
+        "quantity": 0.531,
+        "unit": "ha"
+      }
+    }
+  ],
+  "actions": [
+    {
+      "code": "CGS22",
+      "description": "Manage priority habitat species-rich grassland",
+      "parcel": "SD7712-9849",
+      "quantity": 0.8421,
+      "unit": "ha",
+      "ratePence": 64600,
+      "durationYears": 5,
+      "startDate": "2027-01-01",
+      "endDate": "2031-12-31",
+      "annualAmountPence": 54400,
+      "totalAmountPence": 272000,
+      "id": "action:1"
+    },
+    {
+      "code": "CGS24",
+      "description": "Supplement: Haymaking (late cut)",
+      "parcel": "SD7712-9849",
+      "quantity": 0.8421,
+      "unit": "ha",
+      "ratePence": 18700,
+      "durationYears": 5,
+      "startDate": "2027-01-01",
+      "endDate": "2031-12-31",
+      "annualAmountPence": 15747,
+      "totalAmountPence": 78735,
+      "id": "action:2"
+    },
+    {
+      "code": "CSP17",
+      "description": "Supplement: Keep native breeds on grazed habitats (more than 80%)",
+      "parcel": "SD7712-9849",
+      "quantity": 0.8421,
+      "unit": "ha",
+      "ratePence": 14600,
+      "durationYears": 5,
+      "startDate": "2027-01-01",
+      "endDate": "2031-12-31",
+      "annualAmountPence": 12295,
+      "totalAmountPence": 61475,
+      "id": "action:3"
+    },
+    {
+      "code": "CSP6",
+      "description": "Supplement: Cattle grazing (non-moorland)",
+      "parcel": "SD7712-9849",
+      "quantity": 0.8421,
+      "unit": "ha",
+      "ratePence": 5900,
+      "durationYears": 5,
+      "startDate": "2027-01-01",
+      "endDate": "2031-12-31",
+      "annualAmountPence": 4968,
+      "totalAmountPence": 24840,
+      "id": "action:4"
+    },
+    {
+      "code": "CGS22",
+      "description": "Manage priority habitat species-rich grassland",
+      "parcel": "SD7712-5490",
+      "quantity": 1.1,
+      "unit": "ha",
+      "ratePence": 64600,
+      "durationYears": 5,
+      "startDate": "2027-01-01",
+      "endDate": "2031-12-31",
+      "annualAmountPence": 71060,
+      "totalAmountPence": 355300,
+      "id": "action:5"
+    },
+    {
+      "code": "CSP17",
+      "description": "Supplement: Keep native breeds on grazed habitats (more than 80%)",
+      "parcel": "SD7712-5490",
+      "quantity": 1.1,
+      "unit": "ha",
+      "ratePence": 14600,
+      "durationYears": 5,
+      "startDate": "2027-01-01",
+      "endDate": "2031-12-31",
+      "annualAmountPence": 16060,
+      "totalAmountPence": 80300,
+      "id": "action:6"
+    },
+    {
+      "code": "CSP6",
+      "description": "Supplement: Cattle grazing (non-moorland)",
+      "parcel": "SD7712-5490",
+      "quantity": 1.1,
+      "unit": "ha",
+      "ratePence": 5900,
+      "durationYears": 5,
+      "startDate": "2027-01-01",
+      "endDate": "2031-12-31",
+      "annualAmountPence": 6490,
+      "totalAmountPence": 32450,
+      "id": "action:7"
+    },
+    {
+      "code": "CGS26",
+      "description": "Manage grassland with very low inputs",
+      "parcel": "SD7713-9534",
+      "quantity": 0.531,
+      "unit": "ha",
+      "ratePence": 15100,
+      "durationYears": 5,
+      "startDate": "2027-01-01",
+      "endDate": "2031-12-31",
+      "annualAmountPence": 8018,
+      "totalAmountPence": 40090,
+      "id": "action:8"
+    },
+    {
+      "code": "CSP17",
+      "description": "Supplement: Keep native breeds on grazed habitats (more than 80%)",
+      "parcel": "SD7713-9534",
+      "quantity": 0.531,
+      "unit": "ha",
+      "ratePence": 14600,
+      "durationYears": 5,
+      "startDate": "2027-01-01",
+      "endDate": "2031-12-31",
+      "annualAmountPence": 7753,
+      "totalAmountPence": 38765,
+      "id": "action:9"
+    },
+    {
+      "code": "CSP6",
+      "description": "Supplement: Cattle grazing (non-moorland)",
+      "parcel": "SD7713-9534",
+      "quantity": 0.531,
+      "unit": "ha",
+      "ratePence": 5900,
+      "durationYears": 5,
+      "startDate": "2027-01-01",
+      "endDate": "2031-12-31",
+      "annualAmountPence": 3133,
+      "totalAmountPence": 15665,
+      "id": "action:10"
+    }
+  ],
+  "items": [
+    {
+      "code": "BN12",
+      "description": "Stone Wall Restoration",
+      "parcel": "SD7713-9534",
+      "quantity": 12,
+      "unit": "metres",
+      "ratePence": 3191,
+      "totalAmountPence": 38292,
+      "endDate": "2029-12-31",
+      "id": "item:1"
+    },
+    {
+      "code": "FG12",
+      "description": "Wooden Field Gate",
+      "parcel": "SD7713-9534",
+      "quantity": 1,
+      "unit": "units",
+      "ratePence": 48990,
+      "totalAmountPence": 48990,
+      "endDate": "2029-12-31",
+      "id": "item:2"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "requirement:1",
+      "revision": 1,
+      "templateCode": "CGS22-P5056",
+      "templateConfigVersion": "1.0.2",
+      "subjectRefs": ["action:1"],
+      "origin": "seeded",
+      "mandatory": true,
+      "allowMultiple": false,
+      "editable": false,
+      "included": true,
+      "status": "complete",
+      "parameterValues": {},
+      "lastModifiedBy": null,
+      "lastModifiedAt": null,
+      "changeHistory": []
+    },
+    {
+      "id": "requirement:3",
+      "revision": 3,
+      "templateCode": "CGS22-P6127",
+      "templateConfigVersion": "1.0.2",
+      "subjectRefs": ["action:1"],
+      "origin": "seeded",
+      "mandatory": true,
+      "allowMultiple": false,
+      "editable": true,
+      "included": true,
+      "status": "complete",
+      "parameterValues": {
+        "habitatFeature": "LOWLAND_MEADOW",
+        "indicatorYear": 4,
+        "frequentSpecies": 2,
+        "occasionalSpecies": 2,
+        "enhancementPlan": "the meadow enhancement plan",
+        "weedCover": 5
+      },
+      "lastModifiedBy": {
+        "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+        "name": "Test Grant Applications Admin"
+      },
+      "lastModifiedAt": "2026-12-08T18:56:52.469Z",
+      "changeHistory": [
+        {
+          "revision": 2,
+          "action": "edited",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:28:06.917Z",
+          "values": {
+            "before": {
+              "indicatorYear": 5,
+              "frequentSpecies": 2,
+              "occasionalSpecies": 2,
+              "enhancementPlan": "the meadow enhancement plan",
+              "weedCover": 5
+            },
+            "after": {
+              "habitatFeature": "LOWLAND_MEADOW",
+              "indicatorYear": 5,
+              "frequentSpecies": 2,
+              "occasionalSpecies": 2,
+              "enhancementPlan": "the meadow enhancement plan",
+              "weedCover": 5
+            }
+          },
+          "note": "Smoke save"
+        },
+        {
+          "revision": 3,
+          "action": "edited",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:56:52.469Z",
+          "values": {
+            "before": {
+              "habitatFeature": "LOWLAND_MEADOW",
+              "indicatorYear": 5,
+              "frequentSpecies": 2,
+              "occasionalSpecies": 2,
+              "enhancementPlan": "the meadow enhancement plan",
+              "weedCover": 5
+            },
+            "after": {
+              "habitatFeature": "LOWLAND_MEADOW",
+              "indicatorYear": 4,
+              "frequentSpecies": 2,
+              "occasionalSpecies": 2,
+              "enhancementPlan": "the meadow enhancement plan",
+              "weedCover": 5
+            }
+          },
+          "note": "Year four suits the plan"
+        }
+      ]
+    },
+    {
+      "id": "requirement:4",
+      "revision": 1,
+      "templateCode": "CGS22-P6127",
+      "templateConfigVersion": "1.0.2",
+      "subjectRefs": ["action:5"],
+      "origin": "seeded",
+      "mandatory": true,
+      "allowMultiple": false,
+      "editable": true,
+      "included": true,
+      "status": "incomplete",
+      "parameterValues": {
+        "indicatorYear": 5,
+        "frequentSpecies": 2,
+        "occasionalSpecies": 2,
+        "enhancementPlan": "the meadow enhancement plan",
+        "weedCover": 5
+      },
+      "lastModifiedBy": null,
+      "lastModifiedAt": null,
+      "changeHistory": []
+    },
+    {
+      "id": "requirement:12",
+      "revision": 3,
+      "templateCode": "CGS22-P6117",
+      "templateConfigVersion": "1.0.2",
+      "subjectRefs": ["action:1"],
+      "origin": "seeded",
+      "mandatory": false,
+      "allowMultiple": false,
+      "editable": true,
+      "included": true,
+      "status": "complete",
+      "parameterValues": {
+        "operationsFrom": {
+          "day": 1,
+          "month": 7
+        },
+        "operationsTo": {
+          "day": 31,
+          "month": 10
+        },
+        "exemptOperation": "ditch maintenance"
+      },
+      "lastModifiedBy": {
+        "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+        "name": "Test Grant Applications Admin"
+      },
+      "lastModifiedAt": "2026-12-08T18:56:52.614Z",
+      "changeHistory": [
+        {
+          "revision": 2,
+          "action": "removed",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:56:52.576Z"
+        },
+        {
+          "revision": 3,
+          "action": "restored",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:56:52.614Z",
+          "note": "Birds nest here"
+        }
+      ]
+    },
+    {
+      "id": "requirement:13",
+      "revision": 2,
+      "templateCode": "CGS22-P6117",
+      "templateConfigVersion": "1.0.2",
+      "subjectRefs": ["action:5"],
+      "origin": "seeded",
+      "mandatory": false,
+      "allowMultiple": false,
+      "editable": true,
+      "included": false,
+      "status": "complete",
+      "parameterValues": {
+        "operationsFrom": {
+          "day": 1,
+          "month": 7
+        },
+        "operationsTo": {
+          "day": 31,
+          "month": 10
+        },
+        "exemptOperation": "ditch maintenance"
+      },
+      "lastModifiedBy": {
+        "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+        "name": "Test Grant Applications Admin"
+      },
+      "lastModifiedAt": "2026-12-08T18:57:02.072Z",
+      "changeHistory": [
+        {
+          "revision": 2,
+          "action": "removed",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:57:02.072Z",
+          "note": "No birds on this parcel"
+        }
+      ]
+    },
+    {
+      "id": "requirement:54",
+      "revision": 2,
+      "templateCode": "CSP17-P6159",
+      "templateConfigVersion": "1.0.2",
+      "subjectRefs": ["action:6", "action:9"],
+      "origin": "seeded",
+      "mandatory": true,
+      "allowMultiple": false,
+      "editable": true,
+      "included": true,
+      "status": "complete",
+      "parameterValues": {
+        "recordedSpecies": ["CATTLE"]
+      },
+      "lastModifiedBy": {
+        "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+        "name": "Test Grant Applications Admin"
+      },
+      "lastModifiedAt": "2026-12-08T18:56:52.542Z",
+      "changeHistory": [
+        {
+          "revision": 2,
+          "action": "split",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:56:52.542Z",
+          "note": "Sheep graze here too",
+          "subjectRefs": ["action:3"],
+          "splitRequirementId": "requirement:80"
+        }
+      ]
+    },
+    {
+      "id": "requirement:79",
+      "revision": 1,
+      "templateCode": "EVIDENCE-CAPITAL",
+      "templateConfigVersion": "1.0.2",
+      "subjectRefs": [],
+      "origin": "seeded",
+      "mandatory": true,
+      "allowMultiple": false,
+      "editable": false,
+      "included": true,
+      "status": "complete",
+      "parameterValues": {},
+      "lastModifiedBy": null,
+      "lastModifiedAt": null,
+      "changeHistory": []
+    },
+    {
+      "id": "requirement:80",
+      "revision": 1,
+      "templateCode": "CSP17-P6159",
+      "templateConfigVersion": "1.0.2",
+      "subjectRefs": ["action:3"],
+      "origin": "seeded",
+      "mandatory": true,
+      "allowMultiple": false,
+      "editable": true,
+      "included": true,
+      "status": "complete",
+      "parameterValues": {
+        "recordedSpecies": ["CATTLE", "SHEEP"]
+      },
+      "lastModifiedBy": {
+        "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+        "name": "Test Grant Applications Admin"
+      },
+      "lastModifiedAt": "2026-12-08T18:56:52.542Z",
+      "changeHistory": [
+        {
+          "revision": 1,
+          "action": "split",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:56:52.542Z",
+          "values": {
+            "before": {
+              "recordedSpecies": ["CATTLE"]
+            },
+            "after": {
+              "recordedSpecies": ["CATTLE", "SHEEP"]
+            }
+          },
+          "note": "Sheep graze here too",
+          "subjectRefs": ["action:3"],
+          "splitFromId": "requirement:54"
+        }
+      ],
+      "splitFromId": "requirement:54"
+    },
+    {
+      "id": "requirement:81",
+      "revision": 2,
+      "templateCode": "CGS22-P138",
+      "templateConfigVersion": "1.0.2",
+      "subjectRefs": ["action:1"],
+      "origin": "added",
+      "mandatory": false,
+      "allowMultiple": false,
+      "editable": true,
+      "included": true,
+      "status": "complete",
+      "parameterValues": {
+        "minScrub": 5,
+        "maxScrub": 20
+      },
+      "lastModifiedBy": {
+        "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+        "name": "Test Grant Applications Admin"
+      },
+      "lastModifiedAt": "2026-12-08T18:56:57.614Z",
+      "changeHistory": [
+        {
+          "revision": 1,
+          "action": "added",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:56:52.658Z",
+          "values": {
+            "before": null,
+            "after": {
+              "minScrub": 5,
+              "maxScrub": 20
+            }
+          }
+        },
+        {
+          "revision": 2,
+          "action": "removed",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:56:57.614Z",
+          "note": "Scrub cleared under licence",
+          "subjectRefs": ["action:5"],
+          "splitRequirementId": "requirement:82"
+        }
+      ]
+    },
+    {
+      "id": "requirement:82",
+      "revision": 2,
+      "templateCode": "CGS22-P138",
+      "templateConfigVersion": "1.0.2",
+      "subjectRefs": ["action:5"],
+      "origin": "added",
+      "mandatory": false,
+      "allowMultiple": false,
+      "editable": true,
+      "included": true,
+      "status": "complete",
+      "parameterValues": {
+        "minScrub": 5,
+        "maxScrub": 20
+      },
+      "lastModifiedBy": {
+        "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+        "name": "Test Grant Applications Admin"
+      },
+      "lastModifiedAt": "2026-12-08T18:57:02.032Z",
+      "changeHistory": [
+        {
+          "revision": 1,
+          "action": "removed",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:56:57.614Z",
+          "note": "Scrub cleared under licence",
+          "subjectRefs": ["action:5"],
+          "splitFromId": "requirement:81"
+        },
+        {
+          "revision": 2,
+          "action": "restored",
+          "actor": {
+            "id": "6ce46e26-1c9d-42fa-89ec-0c9f3ac980dc",
+            "name": "Test Grant Applications Admin"
+          },
+          "timestamp": "2026-12-08T18:57:02.032Z",
+          "subjectRefs": ["action:5"]
+        }
+      ],
+      "splitFromId": "requirement:81"
+    }
+  ],
+  "identitySequence": {
+    "action": 10,
+    "item": 2,
+    "instalment": 0
+  },
+  "state": "draft",
+  "createdAt": "2026-12-08T18:25:40.855Z",
+  "updatedAt": "2026-12-08T18:57:02.072Z"
+}

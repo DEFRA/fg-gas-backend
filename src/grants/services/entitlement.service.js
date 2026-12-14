@@ -1,3 +1,4 @@
+import { availableTabsFor } from "../models/application-tabs.js";
 import Boom from "@hapi/boom";
 import { loadEntitlementReferenceContext } from "../../agreements/use-cases/load-entitlement-reference-context.js";
 import { decimalPlaces } from "../../common/decimal-places.js";
@@ -97,6 +98,7 @@ const overviewDto = ({ application, grant, offerable, existing }) => ({
   applicationContext: application.referenceContext(),
   claimsPage: structuredClone(grant.pages?.claims),
   claimsRequiredRoles: requiredClaimsRoles(grant),
+  availableTabs: availableTabsFor(grant),
 });
 
 const availableCreationTemplate = ({

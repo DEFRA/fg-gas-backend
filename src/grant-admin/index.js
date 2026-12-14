@@ -38,6 +38,16 @@ import { replaceAllowListRoute } from "./routes/replace-allow-list.route.js";
 import { viewCaseEventsRoute } from "./routes/view-case-events.route.js";
 import { viewCaseOverviewRoute } from "./routes/view-case-overview.route.js";
 import { viewCaseRawRoute } from "./routes/view-case-raw.route.js";
+import { getAddRequirementChoiceRoute } from "./routes/get-add-requirement-choice.route.js";
+import { getAddRequirementRoute } from "./routes/get-add-requirement.route.js";
+import { getRequirementRoute } from "./routes/get-requirement.route.js";
+import { getRequirementsViewRoute } from "./routes/get-requirements-view.route.js";
+import { getRequirementChangesRoute } from "./routes/get-requirement-changes.route.js";
+import { editRequirementRoute } from "./routes/edit-requirement.route.js";
+import { addRequirementRoute } from "./routes/add-requirement.route.js";
+import { removeRequirementRoute } from "./routes/remove-requirement.route.js";
+import { restoreRequirementRoute } from "./routes/restore-requirement.route.js";
+import { splitRequirementRoute } from "./routes/split-requirement.route.js";
 import { viewGrantVersionAgreementRoute } from "./routes/view-grant-version-agreement.route.js";
 import { viewGrantVersionDefinitionRoute } from "./routes/view-grant-version-definition.route.js";
 import { viewGrantVersionEntitlementsRoute } from "./routes/view-grant-version-entitlements.route.js";
@@ -104,6 +114,16 @@ export const grantAdmin = {
       viewGrantVersionPhasesRoute,
       viewGrantVersionPaymentRoute,
       viewGrantVersionAgreementRoute,
+      getAddRequirementChoiceRoute,
+      getAddRequirementRoute,
+      getRequirementRoute,
+      getRequirementsViewRoute,
+      getRequirementChangesRoute,
+      editRequirementRoute,
+      addRequirementRoute,
+      removeRequirementRoute,
+      restoreRequirementRoute,
+      splitRequirementRoute,
       viewGrantVersionEntitlementsRoute,
       viewGrantVersionEventsRoute,
       fetchGrantDefinitionsRoute,

@@ -22,6 +22,8 @@ vi.resetModules();
 
 const { AgreementPaymentRequestedEvent } =
   await import("../../../src/agreements/events/agreement-payment-requested.event.js");
+const { Agreement } =
+  await import("../../../src/agreements/models/agreement.js");
 const { config } = await import("../../../src/common/config.js");
 const { db: serviceDb, mongoClient } =
   await import("../../../src/common/mongo-client.js");
@@ -211,7 +213,7 @@ afterAll(async () => {
 
 const insertRequest = async (snapshot = agreement) => {
   const event = new AgreementPaymentRequestedEvent({
-    agreement: snapshot,
+    agreement: new Agreement(snapshot),
     executedAt: EXECUTED_AT,
   });
   const result = await inbox.insertOne({

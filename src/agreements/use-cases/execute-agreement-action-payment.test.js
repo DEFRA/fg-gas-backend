@@ -8,6 +8,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { Agreement } from "../models/agreement.js";
 
 const agreementNumber = "PMF900000001";
 const current = {
@@ -30,13 +31,13 @@ const current = {
   createdAt: "2026-08-01T10:00:00.000Z",
   updatedAt: "2026-08-01T10:00:00.000Z",
 };
-const accepted = {
+const accepted = new Agreement({
   ...current,
   state: "accepted",
   version: 2,
   acceptedAt: "2026-08-20T10:00:00.000Z",
   updatedAt: "2026-08-20T10:00:00.000Z",
-};
+});
 const options = {
   actionName: "accept",
   idempotencyKey: "accept-1",
@@ -140,7 +141,7 @@ describe("Agreement acceptance Payment request", () => {
 
   it("accepts a Woodland Agreement without requesting an Agreement Payment", async () => {
     const woodlandCurrent = { ...current, code: "woodland" };
-    const woodlandAccepted = { ...accepted, code: "woodland" };
+    const woodlandAccepted = new Agreement({ ...accepted, code: "woodland" });
     await db
       .collection("agreements__agreements")
       .updateOne({ _id: agreementNumber }, { $set: { code: "woodland" } });

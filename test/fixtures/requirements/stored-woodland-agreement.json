@@ -1,0 +1,138 @@
+{
+  "_id": "WMP910274484",
+  "agreementNumber": "WMP910274484",
+  "version": 1,
+  "code": "woodland",
+  "clientRef": "wmp-1207-233650",
+  "configVersion": "1.0.0",
+  "correlationId": "3f6c2a8e-5b1d-4c7e-9a2f-8d4b6e1c0a57",
+  "identifiers": {
+    "sbi": "910274484",
+    "frn": "1101234567",
+    "crn": "1100000001"
+  },
+  "schemeCode": "WMP",
+  "name": "Birch Spinney WMP",
+  "applicant": {
+    "business": {
+      "name": "Synthetic Birch Spinney Estate Ltd",
+      "address": {
+        "line1": "1 Example Lane",
+        "city": "Exampleton",
+        "postalCode": "EX1 1AA"
+      }
+    },
+    "customer": {
+      "name": {
+        "first": "Alex",
+        "last": "Example"
+      }
+    }
+  },
+  "application": {
+    "businessDetailsUpToDate": true,
+    "guidanceRead": true,
+    "landRegisteredWithRpa": true,
+    "landManagementControl": true,
+    "publicBodyTenant": false,
+    "landHasGrazingRights": false,
+    "appLandHasExistingWmp": false,
+    "intendToApplyHigherTier": false,
+    "includedAllEligibleWoodland": true,
+    "applicationConfirmation": true,
+    "centreGridReference": "SX 12345 67890",
+    "fcTeamCode": "SOUTH_WEST",
+    "totalHectaresForSelectedParcels": 19.02,
+    "applicant": {
+      "business": {
+        "name": "Synthetic Birch Spinney Estate Ltd",
+        "address": {
+          "line1": "1 Example Lane",
+          "city": "Exampleton",
+          "postalCode": "EX1 1AA"
+        }
+      },
+      "customer": {
+        "name": {
+          "first": "Alex",
+          "last": "Example"
+        }
+      }
+    },
+    "woodlandName": "Birch Spinney",
+    "landParcels": [
+      {
+        "parcelId": "SX5031-8555",
+        "areaHa": 9.51
+      },
+      {
+        "parcelId": "SX2291-5761",
+        "areaHa": 9.51
+      }
+    ],
+    "hectaresTenOrOverYearsOld": 19.02,
+    "hectaresUnderTenYearsOld": 0,
+    "payments": {
+      "agreement": [
+        {
+          "code": "PA3",
+          "description": "Woodland Management Plan",
+          "activePaymentTier": 1,
+          "quantityInActiveTier": 19.02,
+          "activeTierRatePence": 0,
+          "activeTierFlatRatePence": 150000,
+          "quantity": 19.02,
+          "unit": "ha",
+          "agreementTotalPence": 150000
+        }
+      ]
+    },
+    "totalAgreementPaymentPence": 150000
+  },
+  "startDate": "2027-01-01",
+  "endDate": "2036-12-31",
+  "parcels": [
+    {
+      "id": "SX5031-8555",
+      "sheetId": "SX5031",
+      "parcelId": "8555",
+      "area": {
+        "quantity": 9.51,
+        "unit": "ha"
+      }
+    },
+    {
+      "id": "SX2291-5761",
+      "sheetId": "SX2291",
+      "parcelId": "5761",
+      "area": {
+        "quantity": 9.51,
+        "unit": "ha"
+      }
+    }
+  ],
+  "actions": [],
+  "items": [
+    {
+      "ref": "PA3",
+      "code": "PA3",
+      "description": "Woodland Management Plan",
+      "version": "1",
+      "quantity": 19.02,
+      "unit": "ha",
+      "totalAmountPence": 150000,
+      "id": "item:1"
+    }
+  ],
+  "totalAmountPence": 150000,
+  "requirements": [],
+  "identitySequence": {
+    "action": 0,
+    "item": 1,
+    "instalment": 0
+  },
+  "state": "accepted",
+  "acceptedAt": "2026-12-07T23:36:51.448Z",
+  "createdAt": "2026-12-07T23:36:51.448Z",
+  "updatedAt": "2026-12-07T23:36:51.448Z"
+}

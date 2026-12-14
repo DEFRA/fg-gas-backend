@@ -1,27 +1,29 @@
 import { describe, expect, it } from "vitest";
+import { Agreement } from "../models/agreement.js";
 import {
   AGREEMENT_PAYMENT_REQUESTED_EVENT_TYPE,
   AgreementPaymentRequestedEvent,
 } from "./agreement-payment-requested.event.js";
 
-const agreement = () => ({
-  agreementNumber: "PMF900000001",
-  version: 2,
-  code: "pigs-might-fly",
-  configVersion: "1.2.0",
-  correlationId: "4f00e743-c3ea-4d76-a064-7bdafd44fc93",
-  identifiers: { sbi: "900000005", frn: "1101234567" },
-  state: "accepted",
-  paymentSchedule: {
-    instalments: [
-      {
-        id: "instalment:1",
-        dueDate: "2026-11-06",
-        totalAmountPence: 3800,
-      },
-    ],
-  },
-});
+const agreement = () =>
+  new Agreement({
+    agreementNumber: "PMF900000001",
+    version: 2,
+    code: "pigs-might-fly",
+    configVersion: "1.2.0",
+    correlationId: "4f00e743-c3ea-4d76-a064-7bdafd44fc93",
+    identifiers: { sbi: "900000005", frn: "1101234567" },
+    state: "accepted",
+    paymentSchedule: {
+      instalments: [
+        {
+          id: "instalment:1",
+          dueDate: "2026-11-06",
+          totalAmountPence: 3800,
+        },
+      ],
+    },
+  });
 
 const executedAt = "2026-08-06T10:15:00.000Z";
 
@@ -49,7 +51,7 @@ describe("AgreementPaymentRequestedEvent", () => {
         code: "pigs-might-fly",
         configVersion: "1.2.0",
         executedAt,
-        snapshot: sourceAgreement,
+        snapshot: sourceAgreement.toDocument(),
       },
     });
 

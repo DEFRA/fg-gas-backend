@@ -137,6 +137,29 @@ describe("fetchConfigDefinitionsUseCase", () => {
     ]);
   });
 
+  it("stores a requirements file with Agreements, after the payment file", async () => {
+    findVersionsByGrantCode.mockResolvedValue([
+      aRow(["grant", "payment", "requirements"]),
+    ]);
+    const requirements = { code: CODE, kind: "requirements" };
+    fetchConfigFile.mockImplementation(
+      fetchedFrom({ ...published, requirements }),
+    );
+
+    const { files } = await fetchConfigDefinitionsUseCase(ARGS);
+
+    expect(files).toEqual([
+      { file: "grant", outcome: "stored" },
+      { file: "payment", outcome: "stored" },
+      { file: "requirements", outcome: "stored" },
+    ]);
+    expect(storeDefinition).toHaveBeenLastCalledWith(
+      "requirements",
+      { grantCode: CODE, version: VERSION, definition: requirements },
+      SESSION,
+    );
+  });
+
   it("fetches only the files not stored, and nothing when all are", async () => {
     storedDefinitionVersions.mockImplementation((type) =>
       Promise.resolve(new Set(type === "payment" ? [] : [VERSION])),

@@ -4,7 +4,7 @@ import { FetchStatus } from "../../common/fetch-status.js";
 import { version } from "../schemas/grant/version.js";
 import { ConfigVersionStatus } from "./config-version.js";
 
-const FILE_TYPES = ["grant", "agreement", "payment"];
+const FILE_TYPES = ["grant", "agreement", "payment", "requirements"];
 
 const fetchStatus = Joi.string().valid(...Object.values(FetchStatus));
 
@@ -33,6 +33,7 @@ export class ConfigVersionFiles {
       grant: fileSchema.required(),
       agreement: fileSchema,
       payment: fileSchema,
+      requirements: fileSchema,
     }).required(),
   });
 
