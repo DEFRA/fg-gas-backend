@@ -14,7 +14,7 @@ const validateAgreementValues = (values) => {
 
   if (result.error) {
     throw Boom.badImplementation(
-      "Agreement creation produced invalid Agreement values",
+      `Agreement creation produced invalid Agreement values: ${result.error.details.map(({ message }) => message).join("; ")}`,
     );
   }
 

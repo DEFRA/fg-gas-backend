@@ -225,6 +225,42 @@ describe("AgreementDefinition creation-value mapping", () => {
     });
   });
 
+  it("creates an Agreement whose action area exceeds its separately rounded Parcel area", async () => {
+    const values = structuredClone(creationValues);
+    values.actions = [
+      { code: "CMOR1", parcel: "AA0108-0116", quantity: 2.1705, unit: "ha" },
+      { code: "UPL1", parcel: "AA0108-0116", quantity: 2.1705, unit: "ha" },
+    ];
+    const fpttInput = structuredClone(input);
+    fpttInput.answers.landParcels = [
+      {
+        id: "AA0108-0116",
+        sheetId: "AA0108",
+        parcelId: "0116",
+        areaHa: 2.1703,
+      },
+    ];
+
+    await expect(
+      createAgreement(createDefinition(values), fpttInput),
+    ).resolves.toMatchObject({
+      parcels: [{ id: "AA0108-0116", area: { quantity: 2.1703, unit: "ha" } }],
+      actions: [
+        { code: "CMOR1", parcel: "AA0108-0116", quantity: 2.1705 },
+        { code: "UPL1", parcel: "AA0108-0116", quantity: 2.1705 },
+      ],
+    });
+  });
+
+  it("names the invalid Agreement value when creation fails validation", async () => {
+    const values = structuredClone(creationValues);
+    values.actions = [{ code: "CMOR1", parcel: "AA0108-0000" }];
+
+    await expect(createAgreement(createDefinition(values))).rejects.toThrow(
+      'Agreement creation produced invalid Agreement values: actions[0].parcel references unknown Parcel "AA0108-0000"',
+    );
+  });
+
   it("rejects invalid mapping syntax when compiling the Definition", () => {
     const values = structuredClone(creationValues);
     values.name = "jsonata:sensitive-configuration + (";

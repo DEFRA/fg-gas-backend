@@ -300,6 +300,9 @@ the definition's `GrantLifecycle` (phases, stages and statuses with unique codes
 exists. It is given the process and questions checks the runtime uses, so every process
 must have a handler and each phase's `questions` must compile with the answers validator.
 A stored grant is built by the constructor alone and is not held to these rules.
+The grant is checked before the other files. When its code is not the event's grant code,
+the version was published under another name: the event is skipped with a warning and
+nothing is recorded.
 
 The admin's grant version page shows which of a version's files GAS has stored. Grants
 answers that for its own `gas.json`; for the others it asks the context-neutral registry in

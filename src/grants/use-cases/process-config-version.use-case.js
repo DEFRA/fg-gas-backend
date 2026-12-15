@@ -1,7 +1,11 @@
 import Boom from "@hapi/boom";
 import { config } from "../../common/config.js";
 import { logger } from "../../common/logger.js";
-import { findDefinitionKey, S3FetchError } from "../../common/s3-client.js";
+import {
+  fetchConfigFile,
+  findDefinitionKey,
+  S3FetchError,
+} from "../../common/s3-client.js";
 import { markPermanentFailure } from "../../events/retryable.js";
 import { parseSemver } from "../../common/semver.js";
 import {
@@ -10,6 +14,7 @@ import {
 } from "../models/config-version.js";
 import { upsert } from "../repositories/config-version.repository.js";
 import { validateConfigDefinitions } from "./validate-config-definitions.js";
+import { validateGrantDefinition } from "./validate-grant-definition.js";
 
 const VALID_STATUSES = Object.values(ConfigVersionStatus);
 
@@ -90,6 +95,20 @@ const applyConfigVersion = async (eventData) => {
     return;
   }
 
+  // Checked before the version is recorded, so a definition nothing can use never becomes
+  // something a grant, agreement or payment later resolves to.
+  const grant = validateGrantDefinition({
+    definition: await fetchConfigFile(s3Bucket, s3Key),
+    grantCode,
+    version,
+  });
+  if (!grant.isFor(grantCode)) {
+    logger.warn(
+      `Skipping config version: ${grantCode}@${version} (definition is for ${grant.code})`,
+    );
+    return;
+  }
+
   const agreementS3Key = findDefinitionKey(manifest, "agreement.json", variant);
   const paymentS3Key = findDefinitionKey(manifest, "payment.json", variant);
   const requirementsS3Key = findDefinitionKey(
@@ -98,14 +117,11 @@ const applyConfigVersion = async (eventData) => {
     variant,
   );
 
-  // Checked before the version is recorded, so a definition nothing can use never becomes
-  // something a grant, agreement or payment later resolves to.
   await validateConfigDefinitions({
     grantCode,
     version,
     s3Bucket,
     s3Keys: {
-      grant: s3Key,
       agreement: agreementS3Key,
       payment: paymentS3Key,
       requirements: requirementsS3Key,

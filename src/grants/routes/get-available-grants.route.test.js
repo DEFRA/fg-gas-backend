@@ -296,10 +296,10 @@ describe("SBI-only bulk request shape", () => {
 
 describe("grant display configuration", () => {
   it("returns the configured title and description from the latest Active version", async () => {
-    const { saveFromDefinition } =
-      await import("../repositories/grant.repository.js");
-    await saveFromDefinition(
-      {
+    const { save } = await import("../repositories/grant.repository.js");
+    const { Grant } = await import("../models/grant.js");
+    await save(
+      new Grant({
         code: "woodland",
         metadata: {
           title: "Apply for woodland support",
@@ -308,11 +308,11 @@ describe("grant display configuration", () => {
         },
         actions: [],
         phases: [],
-      },
-      "2.0.0",
+        version: "2.0.0",
+      }),
     );
-    await saveFromDefinition(
-      {
+    await save(
+      new Grant({
         code: "woodland",
         metadata: {
           title: "Draft title",
@@ -321,8 +321,8 @@ describe("grant display configuration", () => {
         },
         actions: [],
         phases: [],
-      },
-      "3.0.0",
+        version: "3.0.0",
+      }),
     );
     const versions = [
       ["2.0.0", "active"],
