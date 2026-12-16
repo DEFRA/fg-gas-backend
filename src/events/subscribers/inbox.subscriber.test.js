@@ -606,15 +606,33 @@ describe("InboxSubscriber dead letter logs", () => {
     );
   });
 
-  it("does not warn about a retryable failure", async () => {
+  it("does not report a dead letter as failed for retry", async () => {
     update.mockResolvedValue({ matchedCount: 1 });
-    const warn = vi.spyOn(logger, "warn");
+    const info = vi.spyOn(logger, "info");
 
     await new InboxSubscriber().markEventFailed(
       createInbox({ _id: "row-1" }),
+      markPermanentFailure(new Error("bad message")),
+    );
+
+    expect(info).not.toHaveBeenCalledWith(
+      expect.stringContaining("Marked inbox event"),
+    );
+  });
+
+  it("logs a retryable failure as failed for retry, without a warning", async () => {
+    update.mockResolvedValue({ matchedCount: 1 });
+    const warn = vi.spyOn(logger, "warn");
+    const info = vi.spyOn(logger, "info");
+
+    await new InboxSubscriber().markEventFailed(
+      createInbox({ _id: "row-1", messageId: "m-1" }),
       new Error("network"),
     );
 
     expect(warn).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith(
+      "Marked inbox event m-1 as failed, to be retried",
+    );
   });
 });
