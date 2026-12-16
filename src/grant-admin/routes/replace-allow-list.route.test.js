@@ -19,7 +19,7 @@ vi.mock("../services/operator-roles.js");
 
 const ACTOR_ID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
 const HEADERS = { "x-actor": "Jo Operator", "x-actor-id": ACTOR_ID };
-const POPULATED = { sbi: "900000002", crn: "9000000001" };
+const POPULATED = { sbi: "900000002", crn: "9000000001", revision: 5 };
 
 const validationFailure = (details) => {
   const error = Boom.badRequest("The allow list contains invalid entries");
@@ -47,8 +47,9 @@ describe("replaceAllowListRoute", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    replaceGrantAllowList.mockImplementation(({ grantCode, global }) =>
-      Promise.resolve({ grantCode, global }),
+    replaceGrantAllowList.mockImplementation(
+      ({ grantCode, global, revision }) =>
+        Promise.resolve({ grantCode, global, revision: revision + 1 }),
     );
   });
 
@@ -75,36 +76,44 @@ describe("replaceAllowListRoute", () => {
       sbi: { value: "900000002" },
       crn: { value: "9000000001" },
       errorSummary: [],
+      revision: 6,
     });
     expect(replaceGrantAllowList).toHaveBeenCalledWith({
       grantCode: "woodland",
       global: { sbi: ["900000002"], crn: ["9000000001"] },
+      revision: 5,
       caller: "fg-grants-platform-admin",
       findUserRoles: findOperatorRoles,
     });
   });
 
   it("sends an empty replacement rather than omitting it", async () => {
-    const payload = { sbi: "", crn: "" };
+    const payload = { sbi: "", crn: "", revision: 5 };
 
     await put(payload);
 
     expect(replaceGrantAllowList).toHaveBeenCalledWith({
       grantCode: "woodland",
       global: { sbi: [], crn: [] },
+      revision: 5,
       caller: "fg-grants-platform-admin",
       findUserRoles: findOperatorRoles,
     });
   });
 
   it("drops blank lines before they reach the domain", async () => {
-    const payload = { sbi: "900000002\n\n  \n900000003", crn: "" };
+    const payload = {
+      sbi: "900000002\n\n  \n900000003",
+      crn: "",
+      revision: 5,
+    };
 
     await put(payload);
 
     expect(replaceGrantAllowList).toHaveBeenCalledWith({
       grantCode: "woodland",
       global: { sbi: ["900000002", "900000003"], crn: [] },
+      revision: 5,
       caller: "fg-grants-platform-admin",
       findUserRoles: findOperatorRoles,
     });
@@ -132,11 +141,16 @@ describe("replaceAllowListRoute", () => {
 
   it.each([
     ["top-level windows", { ...POPULATED, windows: [] }],
-    ["missing SBI field", { crn: "9000000001" }],
-    ["missing CRN field", { sbi: "900000002" }],
-    ["non-string SBI", { sbi: 900000002, crn: "9000000001" }],
+    ["missing SBI field", { crn: "9000000001", revision: 5 }],
+    ["missing CRN field", { sbi: "900000002", revision: 5 }],
+    ["non-string SBI", { sbi: 900000002, crn: "9000000001", revision: 5 }],
+    ["missing revision", { sbi: "900000002", crn: "9000000001" }],
+    ["text revision", { ...POPULATED, revision: "5" }],
+    ["fractional revision", { ...POPULATED, revision: 5.5 }],
   ])("refuses %s before the use case", async (_, payload) => {
-    expect((await put(payload)).statusCode).toBe(400);
+    const response = await put(payload);
+    expect(response.statusCode).toBe(400);
+    expect(response.result.errorCode).toBeUndefined();
     expect(replaceGrantAllowList).not.toHaveBeenCalled();
   });
 
@@ -157,7 +171,7 @@ describe("replaceAllowListRoute", () => {
       }),
     );
 
-    const response = await put({ sbi: "bad", crn: "" });
+    const response = await put({ sbi: "bad", crn: "", revision: 5 });
 
     expect(response.statusCode).toBe(400);
     expect(response.result).toMatchObject({
@@ -171,7 +185,23 @@ describe("replaceAllowListRoute", () => {
           href: "#sbi",
         },
       ],
+      revision: 5,
     });
+  });
+
+  it("passes a stale-revision refusal through as 409 with the latest settings", async () => {
+    const error = Boom.conflict("Grant settings have changed");
+    error.output.payload.errorCode = "GRANT_SETTINGS_CHANGED";
+    error.output.payload.details = {
+      current: { grantCode: "woodland", open: true, revision: 6 },
+    };
+    replaceGrantAllowList.mockRejectedValue(error);
+
+    const response = await put();
+
+    expect(response.statusCode).toBe(409);
+    expect(response.result.errorCode).toBe("GRANT_SETTINGS_CHANGED");
+    expect(response.result.details.current.revision).toBe(6);
   });
 
   it("propagates any other domain refusal as a plain Boom, unshaped", async () => {

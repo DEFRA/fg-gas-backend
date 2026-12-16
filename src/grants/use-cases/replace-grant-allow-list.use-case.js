@@ -11,6 +11,10 @@ import {
   findByGrantCode,
   replace,
 } from "../repositories/grant-allow-list.repository.js";
+import {
+  commitGrantSettings,
+  findSettingsOrClosed,
+} from "./commit-grant-settings.js";
 import { resolveGrantAdministration } from "./resolve-grant-administration.use-case.js";
 
 const countsOf = ({ global }) => ({
@@ -19,7 +23,10 @@ const countsOf = ({ global }) => ({
 });
 
 const replaceGrantAllowList = async (args, session) => {
-  const { grantCode, global } = args;
+  const { grantCode, global, revision } = args;
+
+  const settings = await findSettingsOrClosed(grantCode, session);
+  settings.checkRevision(revision);
 
   const allowList =
     (await findByGrantCode(grantCode, session)) ??
@@ -28,16 +35,20 @@ const replaceGrantAllowList = async (args, session) => {
   const previousGlobal = allowList.toJSON().global;
 
   allowList.replaceGlobal(global);
+  await commitGrantSettings(settings, revision, session);
   await replace(allowList, session);
 
   return {
-    representation: allowList.toJSON(),
+    representation: { ...allowList.toJSON(), revision: settings.revision },
     previousCounts,
     previousGlobal,
   };
 };
 
-const DOMAIN_ERROR_CODES = new Set(["ALLOW_LIST_VALIDATION_FAILED"]);
+const DOMAIN_ERROR_CODES = new Set([
+  "ALLOW_LIST_VALIDATION_FAILED",
+  "GRANT_SETTINGS_CHANGED",
+]);
 
 const statusErrorCodes = {
   403: "GRANT_ADMIN_ACCESS_DENIED",

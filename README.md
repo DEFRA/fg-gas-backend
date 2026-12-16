@@ -431,6 +431,18 @@ Responses use `Cache-Control: no-store` and contain unique grants sorted by code
 The service records `GET_AVAILABLE_GRANTS` audits with the authenticated caller,
 business SBI and, on success, the returned codes.
 
+#### Grant settings revision
+
+Each grant's settings carry one integer `revision` (0 when nothing has been
+saved) that guards every Grant Ops save: status and the allow list
+(`PUT /grant-admin/grants/{code}/settings` and `.../allow-list`). Reads return
+it; saves must send it in the body. A missing or non-integer `revision` is a
+400 with no `errorCode`. GAS checks the request shape, then access, then the
+revision, then the rules. The check is a conditional update on
+`grantCode` and `revision` inside the same transaction as the change, the
+revision increase and the audit outbox write. A stale save is a 409
+`GRANT_SETTINGS_CHANGED` with `details.current`, and nothing is kept.
+
 #### Revoke
 
 Revoke a token in Grant Admin. It stops working on the next request, and stays

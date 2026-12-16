@@ -22,6 +22,7 @@ const HEADERS = { "x-actor": "Jo Operator", "x-actor-id": ACTOR_ID };
 const ALLOW_LIST = {
   grantCode: "woodland",
   global: { sbi: ["900000002"], crn: ["9000000001"] },
+  revision: 5,
 };
 const VIEW = {
   sbi: {
@@ -37,6 +38,7 @@ const VIEW = {
     hint: "One per line. 1 listed.",
   },
   errorSummary: [],
+  revision: 5,
 };
 
 describe("getAllowListRoute", () => {
