@@ -6,20 +6,23 @@ import {
   auditEntities,
 } from "../../events/audit-constants.js";
 import { buildAuditEvent, withAudit } from "../../events/with-audit.js";
-import { GrantSettings } from "../models/grant-settings.js";
 import {
-  findByGrantCode,
-  save,
-} from "../repositories/grant-settings.repository.js";
+  commitGrantSettings,
+  findSettingsOrClosed,
+} from "./commit-grant-settings.js";
 import { resolveGrantAdministration } from "./resolve-grant-administration.use-case.js";
 
+const DOMAIN_ERROR_CODES = new Set([
+  "GRANT_SETTINGS_VALIDATION_FAILED",
+  "GRANT_SETTINGS_CHANGED",
+]);
 const errorCodes = { 403: "GRANT_ADMIN_ACCESS_DENIED", 404: "GRANT_NOT_FOUND" };
 const errorCodeOf = (error) => {
   if (!Boom.isBoom(error)) {
     return "UNEXPECTED_FAILURE";
   }
   const { payload, statusCode } = error.output;
-  return payload.errorCode === "GRANT_SETTINGS_VALIDATION_FAILED"
+  return DOMAIN_ERROR_CODES.has(payload.errorCode)
     ? payload.errorCode
     : (errorCodes[statusCode] ?? "UNEXPECTED_FAILURE");
 };
@@ -44,15 +47,17 @@ const resolveWithAudit = withAudit(
   resolveGrantAdministration,
   (args, result, error) => (error ? buildSaveAudit(args, result, error) : null),
 );
-const saveWithAudit = withAudit(async ({ grantCode, open }, session) => {
-  const settings =
-    (await findByGrantCode(grantCode, session)) ??
-    GrantSettings.closed(grantCode);
-  const previous = settings.toDocument();
-  settings.setOpen(open);
-  await save(settings, session);
-  return { previous, representation: settings.toDocument() };
-}, buildSaveAudit);
+const saveWithAudit = withAudit(
+  async ({ grantCode, open, revision }, session) => {
+    const settings = await findSettingsOrClosed(grantCode, session);
+    settings.checkRevision(revision);
+    const previous = settings.toDocument();
+    settings.setOpen(open);
+    await commitGrantSettings(settings, revision, session);
+    return { previous, representation: settings.toDocument() };
+  },
+  buildSaveAudit,
+);
 
 export const saveGrantSettingsUseCase = async (args) => {
   await resolveWithAudit(args);

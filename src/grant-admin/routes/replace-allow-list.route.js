@@ -47,6 +47,7 @@ export const replaceAllowListRoute = {
       const allowList = await replaceGrantAllowList({
         grantCode: request.params.code,
         global,
+        revision: request.payload.revision,
         caller: callerOf(request),
         findUserRoles: findOperatorRoles,
       });
@@ -60,6 +61,7 @@ export const replaceAllowListRoute = {
       const view = buildAllowListView({
         submitted: request.payload,
         details: error.output.payload.details,
+        revision: request.payload.revision,
       });
 
       return h.response(view).code(BAD_REQUEST_STATUS_CODE);

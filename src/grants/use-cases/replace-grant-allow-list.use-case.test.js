@@ -3,16 +3,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withTransaction } from "../../common/with-transaction.js";
 import { writeAuditEvent } from "../../events/write-audit-event.js";
 import { GrantAllowList } from "../models/grant-allow-list.js";
+import { GrantSettings } from "../models/grant-settings.js";
 import {
   findByGrantCode,
   replace,
 } from "../repositories/grant-allow-list.repository.js";
+import {
+  findByGrantCode as findSettings,
+  saveAtRevision,
+} from "../repositories/grant-settings.repository.js";
 import { resolveGrantAdministration } from "./resolve-grant-administration.use-case.js";
 import { replaceGrantAllowListUseCase } from "./replace-grant-allow-list.use-case.js";
 
 vi.mock("../../common/with-transaction.js");
 vi.mock("../../events/write-audit-event.js");
 vi.mock("../repositories/grant-allow-list.repository.js");
+vi.mock("../repositories/grant-settings.repository.js");
 vi.mock("./resolve-grant-administration.use-case.js");
 
 const session = { id: "active-session" };
@@ -22,6 +28,7 @@ const args = {
     sbi: ["900000002", "106000041"],
     crn: ["9000000001"],
   },
+  revision: 0,
   caller: "fg-grants-platform-admin",
 };
 
@@ -32,6 +39,8 @@ describe("replaceGrantAllowListUseCase", () => {
       admin: { role: "ROLE_WOODLAND_ADMIN" },
     });
     findByGrantCode.mockResolvedValue(null);
+    findSettings.mockResolvedValue(null);
+    saveAtRevision.mockResolvedValue(true);
     replace.mockResolvedValue();
     writeAuditEvent.mockResolvedValue();
   });
@@ -122,7 +131,72 @@ describe("replaceGrantAllowListUseCase", () => {
     expect(result).toEqual({
       grantCode: "woodland",
       global: args.global,
+      revision: 1,
     });
+  });
+
+  it("bumps the settings revision in the same session as the replacement", async () => {
+    findSettings.mockResolvedValue(
+      new GrantSettings({ grantCode: "woodland", open: true, revision: 5 }),
+    );
+
+    const result = await replaceGrantAllowListUseCase({
+      ...args,
+      revision: 5,
+    });
+
+    expect(saveAtRevision).toHaveBeenCalledWith(
+      expect.objectContaining({ grantCode: "woodland", open: true }),
+      5,
+      session,
+    );
+    expect(result.revision).toBe(6);
+  });
+
+  it("refuses a stale revision before checking the rules or writing anything", async () => {
+    findSettings.mockResolvedValue(
+      new GrantSettings({ grantCode: "woodland", open: true, revision: 6 }),
+    );
+
+    await expect(
+      replaceGrantAllowListUseCase({
+        ...args,
+        global: { sbi: ["not-an-sbi"], crn: [] },
+        revision: 5,
+      }),
+    ).rejects.toMatchObject({
+      output: {
+        statusCode: 409,
+        payload: {
+          errorCode: "GRANT_SETTINGS_CHANGED",
+          details: { current: { grantCode: "woodland", revision: 6 } },
+        },
+      },
+    });
+
+    expect(saveAtRevision).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(writeAuditEvent.mock.calls[0][0]).toMatchObject({
+      status: "failure",
+      details: { errorCode: "GRANT_SETTINGS_CHANGED" },
+    });
+  });
+
+  it("refuses with 409 and writes nothing when the conditional update matches nothing", async () => {
+    saveAtRevision.mockResolvedValue(false);
+
+    await expect(replaceGrantAllowListUseCase(args)).rejects.toMatchObject({
+      output: {
+        statusCode: 409,
+        payload: { errorCode: "GRANT_SETTINGS_CHANGED" },
+      },
+    });
+
+    expect(replace).not.toHaveBeenCalled();
+    expect(writeAuditEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ status: "success" }),
+      expect.anything(),
+    );
   });
 
   it("replaces populated data with empty collections", async () => {

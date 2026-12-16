@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { revisionSchema } from "./revision.schema.js";
 
 const fieldSchema = Joi.object({
   key: Joi.string().valid("sbi", "crn").required(),
@@ -20,6 +21,7 @@ export const allowListViewSchema = Joi.object({
   sbi: fieldSchema.required(),
   crn: fieldSchema.required(),
   errorSummary: Joi.array().items(errorSummaryItemSchema).required(),
+  revision: revisionSchema,
 })
   .unknown(false)
   .required()

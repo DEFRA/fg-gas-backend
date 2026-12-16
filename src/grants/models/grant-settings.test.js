@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { GrantSettings } from "./grant-settings.js";
+import { GrantSettings, settingsChanged } from "./grant-settings.js";
 
 describe("grant settings", () => {
-  it("serialises a new grant as closed", () => {
+  it("serialises a new grant as closed at revision 0", () => {
     expect(GrantSettings.closed("woodland").toDocument()).toEqual({
       grantCode: "woodland",
       open: false,
+      revision: 0,
     });
   });
   it.each([undefined, null, "true", 1])(
@@ -22,6 +23,9 @@ describe("grant settings", () => {
     { grantCode: "woodland" },
     { grantCode: "", open: true },
     { grantCode: "woodland", open: "false" },
+    { grantCode: "woodland", open: true, revision: -1 },
+    { grantCode: "woodland", open: true, revision: 1.5 },
+    { grantCode: "woodland", open: true, revision: "1" },
   ])("rejects malformed stored settings %j", (document) => {
     expect(() => GrantSettings.fromDocument(document)).toThrow(
       expect.objectContaining({
@@ -39,6 +43,45 @@ describe("grant settings", () => {
     expect(settings.toDocument()).toEqual({
       grantCode: "woodland",
       open: true,
+      revision: 0,
     });
+  });
+
+  it("keeps the stored revision", () => {
+    const settings = GrantSettings.fromDocument({
+      grantCode: "woodland",
+      open: true,
+      revision: 5,
+    });
+    expect(settings.revision).toBe(5);
+    settings.advanceRevision();
+    expect(settings.revision).toBe(6);
+  });
+
+  it("accepts only the current revision", () => {
+    const settings = new GrantSettings({
+      grantCode: "woodland",
+      open: true,
+      revision: 5,
+    });
+    expect(() => settings.checkRevision(5)).not.toThrow();
+    expect(() => settings.checkRevision(4)).toThrow(
+      expect.objectContaining({
+        output: expect.objectContaining({
+          statusCode: 409,
+          payload: expect.objectContaining({
+            errorCode: "GRANT_SETTINGS_CHANGED",
+            details: {
+              current: { grantCode: "woodland", open: true, revision: 5 },
+            },
+          }),
+        }),
+      }),
+    );
+  });
+
+  it("builds a conflict carrying the latest settings", () => {
+    const error = settingsChanged(GrantSettings.closed("woodland"));
+    expect(error.output.payload.details.current.revision).toBe(0);
   });
 });

@@ -4,6 +4,7 @@ import {
   saveGrantSettings,
 } from "../../grants/services/grant-settings.service.js";
 import { adminReadHeadersSchema } from "../schemas/actor-header.schema.js";
+import { revisionSchema } from "../schemas/revision.schema.js";
 import { allowListParamsSchema } from "../schemas/allow-list-params.schema.js";
 import { findOperatorRoles } from "../services/operator-roles.js";
 import { callerOf } from "../services/request-caller.js";
@@ -15,6 +16,7 @@ import {
 const responseSchema = Joi.object({
   grantCode: Joi.string().required(),
   open: Joi.boolean().strict().required(),
+  revision: revisionSchema,
 });
 const LABEL = "Grant settings";
 const validate = {
@@ -53,9 +55,10 @@ export const saveGrantSettingsRoute = {
     tags: ["api"],
     validate: {
       ...validate,
-      payload: Joi.object({ open: Joi.boolean().strict().required() }).unknown(
-        false,
-      ),
+      payload: Joi.object({
+        open: Joi.boolean().strict().required(),
+        revision: revisionSchema,
+      }).unknown(false),
     },
     response,
   },
@@ -63,5 +66,6 @@ export const saveGrantSettingsRoute = {
     saveGrantSettings({
       ...argsOf(request),
       open: request.payload.open,
+      revision: request.payload.revision,
     }),
 };

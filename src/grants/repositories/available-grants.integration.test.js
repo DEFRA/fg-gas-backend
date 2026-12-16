@@ -103,7 +103,7 @@ describe("settings batch reads", () => {
     ]);
     const found = await settings.findByGrantCodes(["woodland", "missing"]);
     expect(found.map((item) => item.toDocument())).toEqual([
-      { grantCode: "woodland", open: true },
+      { grantCode: "woodland", open: true, revision: 0 },
     ]);
     expect(await settings.findByGrantCodes([])).toEqual([]);
   });

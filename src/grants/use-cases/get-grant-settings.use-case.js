@@ -5,16 +5,13 @@ import {
 } from "../../events/audit-constants.js";
 import { auditedRead } from "../../events/audited-read.js";
 import { buildAuditEvent } from "../../events/with-audit.js";
-import { GrantSettings } from "../models/grant-settings.js";
-import { findByGrantCode } from "../repositories/grant-settings.repository.js";
+import { findSettingsOrClosed } from "./commit-grant-settings.js";
 import { resolveGrantAdministration } from "./resolve-grant-administration.use-case.js";
 
 export const getGrantSettingsUseCase = auditedRead(
   async (args) => {
     await resolveGrantAdministration(args);
-    const settings =
-      (await findByGrantCode(args.grantCode)) ??
-      GrantSettings.closed(args.grantCode);
+    const settings = await findSettingsOrClosed(args.grantCode);
     return settings.toDocument();
   },
   ({ grantCode, caller }, result) =>
