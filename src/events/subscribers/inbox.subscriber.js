@@ -145,10 +145,13 @@ export class InboxSubscriber {
   async markEventFailed(inboxEvent, error) {
     inboxEvent.markAsFailed(error);
     if (await this.writeClaimed(inboxEvent)) {
-      logger.info(`Marked inbox event unsent ${inboxEvent.messageId}`);
       if (inboxEvent.isDeadLetter()) {
         logger.warn(
           `Event ${inboxEvent._id} in inbox became a dead letter: non-retryable failure`,
+        );
+      } else {
+        logger.info(
+          `Marked inbox event ${inboxEvent.messageId} as failed, to be retried`,
         );
       }
     }
