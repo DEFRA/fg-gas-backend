@@ -10,6 +10,67 @@ const fieldNamesSchema = {
   uniqueItems: true,
 };
 
+const addListKeywords = (ajv) => {
+  // Custom keyword to refuse entries that share the same values for the named fields
+  ajv.addKeyword({
+    keyword: "fgUniqueBy",
+    type: "array",
+    schemaType: "array",
+    metaSchema: fieldNamesSchema,
+    compile: (fields, parentSchema) => {
+      assertFieldsDeclared("fgUniqueBy names fields its", parentSchema, fields);
+
+      return (entries) =>
+        new Set(entries.map((entry) => entryKey(entry, fields))).size ===
+        entries.length;
+    },
+    error: {
+      message: (cxt) =>
+        `must not have entries with the same ${cxt.schema.join(", ")}`,
+    },
+  });
+
+  // Custom keyword to check every entry in one list matches an entry in another
+  ajv.addKeyword({
+    keyword: "fgReferences",
+    type: "object",
+    schemaType: "array",
+    metaSchema: {
+      type: "array",
+      minItems: 1,
+      items: {
+        type: "object",
+        properties: {
+          from: { type: "string" },
+          to: { type: "string" },
+          fields: {
+            type: "object",
+            minProperties: 1,
+            additionalProperties: { type: "string" },
+          },
+        },
+        required: ["from", "to", "fields"],
+        additionalProperties: false,
+      },
+    },
+    compile: (references, parentSchema) => {
+      references.forEach((reference) =>
+        assertReferenceDeclared(reference, parentSchema),
+      );
+
+      const validate = (data) => {
+        validate.errors = references
+          .filter((reference) => !isResolved(reference, data))
+          .map(toReferenceError);
+
+        return validate.errors.length === 0;
+      };
+
+      return validate;
+    },
+  });
+};
+
 const createAnswersValidator = () => {
   const ajv = new Ajv2020({
     strict: true,
@@ -85,64 +146,7 @@ const createAnswersValidator = () => {
     },
   });
 
-  // Custom keyword to refuse entries that share the same values for the named fields
-  ajv.addKeyword({
-    keyword: "fgUniqueBy",
-    type: "array",
-    schemaType: "array",
-    metaSchema: fieldNamesSchema,
-    compile: (fields, parentSchema) => {
-      assertFieldsDeclared("fgUniqueBy names fields its", parentSchema, fields);
-
-      return (entries) =>
-        new Set(entries.map((entry) => entryKey(entry, fields))).size ===
-        entries.length;
-    },
-    error: {
-      message: (cxt) =>
-        `must not have entries with the same ${cxt.schema.join(", ")}`,
-    },
-  });
-
-  // Custom keyword to check every entry in one list matches an entry in another
-  ajv.addKeyword({
-    keyword: "fgReferences",
-    type: "object",
-    schemaType: "array",
-    metaSchema: {
-      type: "array",
-      minItems: 1,
-      items: {
-        type: "object",
-        properties: {
-          from: { type: "string" },
-          to: { type: "string" },
-          fields: {
-            type: "object",
-            minProperties: 1,
-            additionalProperties: { type: "string" },
-          },
-        },
-        required: ["from", "to", "fields"],
-        additionalProperties: false,
-      },
-    },
-    compile: (references, parentSchema) => {
-      references.forEach((reference) =>
-        assertReferenceDeclared(reference, parentSchema),
-      );
-
-      const validate = (data) => {
-        validate.errors = references
-          .filter((reference) => !isResolved(reference, data))
-          .map(toReferenceError);
-
-        return validate.errors.length === 0;
-      };
-
-      return validate;
-    },
-  });
+  addListKeywords(ajv);
 
   addFormats(ajv, ["date-time", "date", "time", "duration", "email", "uri"]);
 
