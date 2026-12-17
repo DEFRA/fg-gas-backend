@@ -17,8 +17,12 @@ const addListKeywords = (ajv) => {
     type: "array",
     schemaType: "array",
     metaSchema: fieldNamesSchema,
-    compile: (fields, parentSchema) => {
-      assertFieldsDeclared("fgUniqueBy names fields its", parentSchema, fields);
+    compile: (fields, parentSchema, { schemaEnv }) => {
+      assertFieldsDeclared(
+        "fgUniqueBy names fields its",
+        resolveEntry(parentSchema, schemaEnv.root.schema),
+        fields,
+      );
 
       return (entries) =>
         new Set(entries.map((entry) => entryKey(entry, fields))).size ===
@@ -53,9 +57,9 @@ const addListKeywords = (ajv) => {
         additionalProperties: false,
       },
     },
-    compile: (references, parentSchema) => {
+    compile: (references, parentSchema, { schemaEnv }) => {
       references.forEach((reference) =>
-        assertReferenceDeclared(reference, parentSchema),
+        assertReferenceDeclared(reference, parentSchema, schemaEnv.root.schema),
       );
 
       const validate = (data) => {
@@ -206,11 +210,23 @@ const sumFields = (data, fields) =>
 const floatTolerance = (...values) =>
   Number.EPSILON * 16 * Math.max(1, ...values.map(Math.abs));
 
-// Entries described by a $ref have no properties here to check against.
-const assertFieldsDeclared = (naming, { items }, fields) => {
-  const undeclared = fields.filter(
-    (field) => items?.properties && !Object.hasOwn(items.properties, field),
-  );
+const definitionAt = (root, ref) =>
+  ref
+    .replace(/^#\//, "")
+    .split("/")
+    .map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"))
+    .reduce((node, part) => node?.[part], root);
+
+const resolveRef = (schema, root) =>
+  schema?.$ref
+    ? { ...resolveRef(definitionAt(root, schema.$ref), root), ...schema }
+    : schema;
+
+const resolveEntry = ({ items }, root) => resolveRef(items, root);
+
+const assertFieldsDeclared = (naming, entry, fields) => {
+  const declared = entry?.properties ?? {};
+  const undeclared = fields.filter((field) => !Object.hasOwn(declared, field));
 
   if (undeclared.length > 0) {
     throw new Error(
@@ -219,20 +235,32 @@ const assertFieldsDeclared = (naming, { items }, fields) => {
   }
 };
 
-const assertReferenceDeclared = ({ from, to, fields }, { properties = {} }) => {
+const assertReferenceDeclared = (
+  { from, to, fields },
+  { properties = {} },
+  root,
+) => {
   const namedFields = [
     [from, Object.keys(fields)],
     [to, Object.values(fields)],
   ];
 
-  for (const [list, names] of namedFields) {
-    if (!Object.hasOwn(properties, list)) {
-      throw new Error(`fgReferences names an undeclared list: ${list}`);
+  for (const [name, names] of namedFields) {
+    if (!Object.hasOwn(properties, name)) {
+      throw new Error(`fgReferences names an undeclared list: ${name}`);
+    }
+
+    const list = resolveRef(properties[name], root);
+
+    if (list.type !== "array") {
+      throw new Error(
+        `fgReferences names a question that is not a list: ${name}`,
+      );
     }
 
     assertFieldsDeclared(
-      `fgReferences names fields ${list}`,
-      properties[list],
+      `fgReferences names fields ${name}`,
+      resolveEntry(list, root),
       names,
     );
   }
@@ -241,14 +269,23 @@ const assertReferenceDeclared = ({ from, to, fields }, { properties = {} }) => {
 const entryKey = (entry, fields) =>
   JSON.stringify(fields.map((field) => entry?.[field]));
 
-const entryKeys = (entries, fields) =>
-  Array.isArray(entries) ? entries.map((entry) => entryKey(entry, fields)) : [];
+const hasFields = (entry, fields) =>
+  fields.every((field) => (entry?.[field] ?? null) !== null);
+
+const listEntries = (list) => (Array.isArray(list) ? list : []);
 
 const isResolved = ({ from, to, fields }, data) => {
-  const targets = new Set(entryKeys(data[to], Object.values(fields)));
+  const fromFields = Object.keys(fields);
+  const toFields = Object.values(fields);
+  const targets = new Set(
+    listEntries(data[to])
+      .filter((entry) => hasFields(entry, toFields))
+      .map((entry) => entryKey(entry, toFields)),
+  );
 
-  return entryKeys(data[from], Object.keys(fields)).every((key) =>
-    targets.has(key),
+  return listEntries(data[from]).every(
+    (entry) =>
+      hasFields(entry, fromFields) && targets.has(entryKey(entry, fromFields)),
   );
 };
 
