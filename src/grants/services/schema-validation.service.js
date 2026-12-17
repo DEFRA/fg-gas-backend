@@ -17,9 +17,10 @@ const addListKeywords = (ajv) => {
     type: "array",
     schemaType: "array",
     metaSchema: fieldNamesSchema,
-    compile: (fields, parentSchema, { schemaEnv }) => {
+    compile: (fields, parentSchema, { schemaEnv, errSchemaPath }) => {
       assertFieldsDeclared(
-        "fgUniqueBy names fields its",
+        "fgUniqueBy",
+        errSchemaPath.split("/").at(-1),
         resolveEntry(parentSchema, schemaEnv.root.schema),
         fields,
       );
@@ -210,12 +211,21 @@ const sumFields = (data, fields) =>
 const floatTolerance = (...values) =>
   Number.EPSILON * 16 * Math.max(1, ...values.map(Math.abs));
 
-const definitionAt = (root, ref) =>
-  ref
-    .replace(/^#\//, "")
-    .split("/")
-    .map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"))
-    .reduce((node, part) => node?.[part], root);
+const definitionAt = (root, ref) => {
+  const [base, ...path] = ref.split("/");
+  const definition =
+    base === "#"
+      ? path
+          .map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"))
+          .reduce((node, part) => node?.[part], root)
+      : undefined;
+
+  if (definition === undefined) {
+    throw new Error(`cannot resolve $ref: ${ref}`);
+  }
+
+  return definition;
+};
 
 const resolveRef = (schema, root) =>
   schema?.$ref
@@ -224,13 +234,13 @@ const resolveRef = (schema, root) =>
 
 const resolveEntry = ({ items }, root) => resolveRef(items, root);
 
-const assertFieldsDeclared = (naming, entry, fields) => {
+const assertFieldsDeclared = (keyword, list, entry, fields) => {
   const declared = entry?.properties ?? {};
   const undeclared = fields.filter((field) => !Object.hasOwn(declared, field));
 
   if (undeclared.length > 0) {
     throw new Error(
-      `${naming} entries do not declare: ${undeclared.join(", ")}`,
+      `${keyword} names fields that ${list} entries do not declare: ${undeclared.join(", ")}`,
     );
   }
 };
@@ -258,11 +268,7 @@ const assertReferenceDeclared = (
       );
     }
 
-    assertFieldsDeclared(
-      `fgReferences names fields ${name}`,
-      resolveEntry(list, root),
-      names,
-    );
+    assertFieldsDeclared("fgReferences", name, resolveEntry(list, root), names);
   }
 };
 

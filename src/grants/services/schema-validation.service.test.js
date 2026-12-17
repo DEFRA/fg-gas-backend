@@ -331,7 +331,9 @@ describe("validateAnswersAgainstSchema", () => {
     it("refuses to compile a field its entries do not declare", () => {
       expect(() =>
         compileAnswersSchema(listSchema(["sheetId", "parcel"])),
-      ).toThrow("fgUniqueBy names fields its entries do not declare: parcel");
+      ).toThrow(
+        "fgUniqueBy names fields that parcels entries do not declare: parcel",
+      );
     });
 
     describe("when entries are described by a $ref", () => {
@@ -365,8 +367,52 @@ describe("validateAnswersAgainstSchema", () => {
       it("refuses to compile a field its entries do not declare", () => {
         expect(() =>
           compileAnswersSchema(refSchema(["sheetId", "parcel"])),
-        ).toThrow("fgUniqueBy names fields its entries do not declare: parcel");
+        ).toThrow(
+          "fgUniqueBy names fields that parcels entries do not declare: parcel",
+        );
       });
+    });
+
+    it.each(["parcel.json", "parcel.json#/$defs/parcel"])(
+      "refuses to compile entries described by the $ref %s",
+      (ref) => {
+        const entry = schema.properties.parcels.items;
+
+        expect(() =>
+          compileAnswersSchema({
+            ...baseSchema,
+            properties: {
+              parcels: {
+                type: "array",
+                fgUniqueBy: ["sheetId"],
+                items: { $ref: ref },
+              },
+            },
+            $defs: {
+              file: {
+                ...entry,
+                $id: "parcel.json",
+                $defs: { parcel: entry },
+              },
+            },
+          }),
+        ).toThrow(`cannot resolve $ref: ${ref}`);
+      },
+    );
+
+    it("refuses to compile entries described by a $ref to nothing", () => {
+      expect(() =>
+        compileAnswersSchema({
+          ...baseSchema,
+          properties: {
+            parcels: {
+              type: "array",
+              fgUniqueBy: ["sheetId"],
+              items: { $ref: "#/$defs/parcel" },
+            },
+          },
+        }),
+      ).toThrow("can't resolve reference #/$defs/parcel");
     });
 
     it.each([[{}], [{ items: { type: "object" } }]])(
@@ -380,7 +426,7 @@ describe("validateAnswersAgainstSchema", () => {
             },
           }),
         ).toThrow(
-          "fgUniqueBy names fields its entries do not declare: sheetId",
+          "fgUniqueBy names fields that parcels entries do not declare: sheetId",
         );
       },
     );
@@ -550,11 +596,11 @@ describe("validateAnswersAgainstSchema", () => {
     it.each([
       [
         { parcelId: "parcelId" },
-        "fgReferences names fields actions entries do not declare: parcelId",
+        "fgReferences names fields that actions entries do not declare: parcelId",
       ],
       [
         { actionParcelId: "actionParcelId" },
-        "fgReferences names fields parcels entries do not declare: actionParcelId",
+        "fgReferences names fields that parcels entries do not declare: actionParcelId",
       ],
     ])("refuses to compile the undeclared field in %j", (named, message) => {
       expect(() =>
@@ -583,7 +629,7 @@ describe("validateAnswersAgainstSchema", () => {
           properties: { ...lists, parcels: { type: "array" } },
         }),
       ).toThrow(
-        "fgReferences names fields parcels entries do not declare: sheetId, parcelId",
+        "fgReferences names fields that parcels entries do not declare: sheetId, parcelId",
       );
     });
 
@@ -616,7 +662,7 @@ describe("validateAnswersAgainstSchema", () => {
         expect(() =>
           compileAnswersSchema(refSchema({ actionParcelId: "parcel" })),
         ).toThrow(
-          "fgReferences names fields parcels entries do not declare: parcel",
+          "fgReferences names fields that parcels entries do not declare: parcel",
         );
       });
     });
