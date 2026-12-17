@@ -3,6 +3,13 @@ import addFormats from "ajv-formats";
 import Ajv2020 from "ajv/dist/2020.js";
 import { decimalPlaces } from "../../common/decimal-places.js";
 
+const fieldNamesSchema = {
+  type: "array",
+  items: { type: "string" },
+  minItems: 1,
+  uniqueItems: true,
+};
+
 const createAnswersValidator = () => {
   const ajv = new Ajv2020({
     strict: true,
@@ -78,6 +85,65 @@ const createAnswersValidator = () => {
     },
   });
 
+  // Custom keyword to refuse entries that share the same values for the named fields
+  ajv.addKeyword({
+    keyword: "fgUniqueBy",
+    type: "array",
+    schemaType: "array",
+    metaSchema: fieldNamesSchema,
+    compile: (fields, parentSchema) => {
+      assertFieldsDeclared("fgUniqueBy names fields its", parentSchema, fields);
+
+      return (entries) =>
+        new Set(entries.map((entry) => entryKey(entry, fields))).size ===
+        entries.length;
+    },
+    error: {
+      message: (cxt) =>
+        `must not have entries with the same ${cxt.schema.join(", ")}`,
+    },
+  });
+
+  // Custom keyword to check every entry in one list matches an entry in another
+  ajv.addKeyword({
+    keyword: "fgReferences",
+    type: "object",
+    schemaType: "array",
+    metaSchema: {
+      type: "array",
+      minItems: 1,
+      items: {
+        type: "object",
+        properties: {
+          from: { type: "string" },
+          to: { type: "string" },
+          fields: {
+            type: "object",
+            minProperties: 1,
+            additionalProperties: { type: "string" },
+          },
+        },
+        required: ["from", "to", "fields"],
+        additionalProperties: false,
+      },
+    },
+    compile: (references, parentSchema) => {
+      references.forEach((reference) =>
+        assertReferenceDeclared(reference, parentSchema),
+      );
+
+      const validate = (data) => {
+        validate.errors = references
+          .filter((reference) => !isResolved(reference, data))
+          .map(toReferenceError);
+
+        return validate.errors.length === 0;
+      };
+
+      return validate;
+    },
+  });
+
   addFormats(ajv, ["date-time", "date", "time", "duration", "email", "uri"]);
 
   return ajv;
@@ -135,3 +201,60 @@ const sumFields = (data, fields) =>
 // otherwise e.g. 8.5 + 4.2 fails equality with 12.7 even though they're "the same".
 const floatTolerance = (...values) =>
   Number.EPSILON * 16 * Math.max(1, ...values.map(Math.abs));
+
+// Entries described by a $ref have no properties here to check against.
+const assertFieldsDeclared = (naming, { items }, fields) => {
+  const undeclared = fields.filter(
+    (field) => items?.properties && !Object.hasOwn(items.properties, field),
+  );
+
+  if (undeclared.length > 0) {
+    throw new Error(
+      `${naming} entries do not declare: ${undeclared.join(", ")}`,
+    );
+  }
+};
+
+const assertReferenceDeclared = ({ from, to, fields }, { properties = {} }) => {
+  const namedFields = [
+    [from, Object.keys(fields)],
+    [to, Object.values(fields)],
+  ];
+
+  for (const [list, names] of namedFields) {
+    if (!Object.hasOwn(properties, list)) {
+      throw new Error(`fgReferences names an undeclared list: ${list}`);
+    }
+
+    assertFieldsDeclared(
+      `fgReferences names fields ${list}`,
+      properties[list],
+      names,
+    );
+  }
+};
+
+const entryKey = (entry, fields) =>
+  JSON.stringify(fields.map((field) => entry?.[field]));
+
+const entryKeys = (entries, fields) =>
+  Array.isArray(entries) ? entries.map((entry) => entryKey(entry, fields)) : [];
+
+const isResolved = ({ from, to, fields }, data) => {
+  const targets = new Set(entryKeys(data[to], Object.values(fields)));
+
+  return entryKeys(data[from], Object.keys(fields)).every((key) =>
+    targets.has(key),
+  );
+};
+
+const describeFields = (fields) =>
+  Object.entries(fields)
+    .map(([field, target]) => `${field} = ${target}`)
+    .join(", ");
+
+const toReferenceError = ({ from, to, fields }) => ({
+  keyword: "fgReferences",
+  params: { from, to, fields },
+  message: `fgReferences validation failed: every entry in ${from} must match an entry in ${to} by ${describeFields(fields)}`,
+});

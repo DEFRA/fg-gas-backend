@@ -255,6 +255,270 @@ describe("validateAnswersAgainstSchema", () => {
     );
   });
 
+  describe("fgUniqueBy", () => {
+    const listSchema = (fgUniqueBy) => ({
+      ...baseSchema,
+      properties: {
+        parcels: {
+          type: "array",
+          fgUniqueBy,
+          items: {
+            type: "object",
+            properties: {
+              sheetId: { type: "string" },
+              parcelId: { type: "string" },
+              area: { type: "number" },
+            },
+          },
+        },
+      },
+    });
+    const schema = listSchema(["sheetId", "parcelId"]);
+
+    it.each([
+      ["no entries", []],
+      [
+        "entries that differ by one of the fields",
+        [
+          { sheetId: "SX0679", parcelId: "9238" },
+          { sheetId: "SX0679", parcelId: "9239" },
+          { sheetId: "SX0680", parcelId: "9238" },
+        ],
+      ],
+      [
+        "entries whose values only match when joined together",
+        [
+          { sheetId: "SX06", parcelId: "799238" },
+          { sheetId: "SX0679", parcelId: "9238" },
+        ],
+      ],
+    ])("passes for %s", (_, parcels) => {
+      expect(
+        validateAnswersAgainstSchema("ref-1", schema, { parcels }),
+      ).toEqual({ parcels });
+    });
+
+    it("throws when entries share the fields, whatever else differs", () => {
+      expect(() =>
+        validateAnswersAgainstSchema("ref-1", schema, {
+          parcels: [
+            { sheetId: "SX0679", parcelId: "9238", area: 12 },
+            { sheetId: "SX0679", parcelId: "9238", area: 22 },
+          ],
+        }),
+      ).toThrow(
+        'Application with clientRef "ref-1" has invalid answers: parcels must not have entries with the same sheetId, parcelId',
+      );
+    });
+
+    it("throws a validation error for entries that are not objects", () => {
+      expect(() =>
+        validateAnswersAgainstSchema("ref-1", schema, {
+          parcels: [null, "SX0679"],
+        }),
+      ).toThrow(/parcels\/0 must be object, parcels\/1 must be object/);
+    });
+
+    it.each([[[]], [["sheetId", "sheetId"]], [[1]], ["sheetId"]])(
+      "refuses to compile the fields %j",
+      (fields) => {
+        expect(() => compileAnswersSchema(listSchema(fields))).toThrow(
+          /fgUniqueBy/,
+        );
+      },
+    );
+
+    it("refuses to compile a field its entries do not declare", () => {
+      expect(() =>
+        compileAnswersSchema(listSchema(["sheetId", "parcel"])),
+      ).toThrow("fgUniqueBy names fields its entries do not declare: parcel");
+    });
+
+    it("refuses to compile on a question that is not a list", () => {
+      expect(() =>
+        compileAnswersSchema({
+          ...baseSchema,
+          properties: { name: { type: "string", fgUniqueBy: ["sheetId"] } },
+        }),
+      ).toThrow(/fgUniqueBy/);
+    });
+  });
+
+  describe("fgReferences", () => {
+    const fields = { actionSheetId: "sheetId", actionParcelId: "parcelId" };
+    const itemFields = { itemSheetId: "sheetId", itemParcelId: "parcelId" };
+    const listOf = (...names) => ({
+      type: "array",
+      items: {
+        type: "object",
+        properties: Object.fromEntries(
+          names.map((name) => [name, { type: "string" }]),
+        ),
+      },
+    });
+    const lists = {
+      parcels: listOf("sheetId", "parcelId"),
+      actions: listOf("actionSheetId", "actionParcelId"),
+      capitalItems: listOf("itemSheetId", "itemParcelId"),
+    };
+    const schemaWith = (fgReferences) => ({
+      ...baseSchema,
+      properties: lists,
+      fgReferences,
+    });
+    const schema = schemaWith([
+      { from: "actions", to: "parcels", fields },
+      { from: "capitalItems", to: "parcels", fields: itemFields },
+    ]);
+    const parcel = (parcelId, sheetId = "SX0679") => ({ sheetId, parcelId });
+    const action = (actionParcelId, actionSheetId = "SX0679") => ({
+      actionSheetId,
+      actionParcelId,
+    });
+    const item = (itemParcelId, itemSheetId = "SX0679") => ({
+      itemSheetId,
+      itemParcelId,
+    });
+
+    it("passes when every entry matches one in the other list", () => {
+      const answers = {
+        parcels: [parcel("9238"), parcel("1001")],
+        actions: [action("9238"), action("9238")],
+        capitalItems: [item("1001")],
+      };
+
+      expect(validateAnswersAgainstSchema("ref-1", schema, answers)).toEqual(
+        answers,
+      );
+    });
+
+    it("matches fields that have the same name in both lists", () => {
+      const sameNames = {
+        ...baseSchema,
+        properties: { parcels: lists.parcels, actions: lists.parcels },
+        fgReferences: [
+          { from: "actions", to: "parcels", fields: { parcelId: "parcelId" } },
+        ],
+      };
+
+      expect(() =>
+        validateAnswersAgainstSchema("ref-1", sameNames, {
+          parcels: [parcel("9238")],
+          actions: [parcel("9238")],
+        }),
+      ).not.toThrow();
+    });
+
+    it("passes when the referring lists are empty or missing", () => {
+      expect(
+        validateAnswersAgainstSchema("ref-1", schema, { actions: [] }),
+      ).toEqual({ actions: [] });
+    });
+
+    it("throws naming only the list that has an unmatched entry", () => {
+      expect(() =>
+        validateAnswersAgainstSchema("ref-1", schema, {
+          parcels: [parcel("9238")],
+          actions: [action("9238"), action("1001")],
+          capitalItems: [item("9238")],
+        }),
+      ).toThrow(
+        /has invalid answers: data fgReferences validation failed: every entry in actions must match an entry in parcels by actionSheetId = sheetId, actionParcelId = parcelId$/,
+      );
+    });
+
+    it("throws for each list that has an unmatched entry", () => {
+      expect(() =>
+        validateAnswersAgainstSchema("ref-1", schema, {
+          parcels: [parcel("9238")],
+          actions: [action("1001")],
+          capitalItems: [item("1001")],
+        }),
+      ).toThrow(/every entry in actions .* every entry in capitalItems /);
+    });
+
+    it("throws when an entry matches on only some of the fields", () => {
+      expect(() =>
+        validateAnswersAgainstSchema("ref-1", schema, {
+          parcels: [parcel("9238")],
+          actions: [action("9238", "SX0680")],
+        }),
+      ).toThrow(/every entry in actions/);
+    });
+
+    it("throws when the other list is missing", () => {
+      expect(() =>
+        validateAnswersAgainstSchema("ref-1", schema, {
+          actions: [action("9238")],
+        }),
+      ).toThrow(/every entry in actions/);
+    });
+
+    it("throws a validation error for answers that are not lists", () => {
+      expect(() =>
+        validateAnswersAgainstSchema("ref-1", schema, {
+          parcels: "none",
+          actions: [null],
+        }),
+      ).toThrow(/parcels must be array, actions\/0 must be object/);
+    });
+
+    it.each([
+      [[]],
+      [[{ from: "actions", to: "parcels" }]],
+      [[{ from: "actions", to: "parcels", fields: {} }]],
+      [[{ from: "actions", to: "parcels", fields: ["parcelId"] }]],
+      [[{ from: "actions", to: "parcels", fields: { actionParcelId: 1 } }]],
+      [[{ from: "actions", to: "parcels", fields, by: "id" }]],
+      [{ from: "actions", to: "parcels", fields }],
+    ])("refuses to compile the references %j", (references) => {
+      expect(() => compileAnswersSchema(schemaWith(references))).toThrow(
+        /fgReferences/,
+      );
+    });
+
+    it.each([
+      { from: "action", to: "parcels" },
+      { from: "actions", to: "action" },
+    ])("refuses to compile an undeclared list in %j", (named) => {
+      expect(() =>
+        compileAnswersSchema(schemaWith([{ ...named, fields }])),
+      ).toThrow("fgReferences names an undeclared list: action");
+    });
+
+    it.each([
+      [
+        { parcelId: "parcelId" },
+        "fgReferences names fields actions entries do not declare: parcelId",
+      ],
+      [
+        { actionParcelId: "actionParcelId" },
+        "fgReferences names fields parcels entries do not declare: actionParcelId",
+      ],
+    ])("refuses to compile the undeclared field in %j", (named, message) => {
+      expect(() =>
+        compileAnswersSchema(
+          schemaWith([{ from: "actions", to: "parcels", fields: named }]),
+        ),
+      ).toThrow(message);
+    });
+
+    it("compiles lists whose entries are described by a $ref", () => {
+      const list = (entry) => ({
+        type: "array",
+        items: { $ref: `#/$defs/${entry}` },
+      });
+
+      expect(() =>
+        compileAnswersSchema({
+          ...schemaWith([{ from: "actions", to: "parcels", fields }]),
+          properties: { parcels: list("parcel"), actions: list("action") },
+          $defs: { parcel: lists.parcels.items, action: lists.actions.items },
+        }),
+      ).not.toThrow();
+    });
+  });
+
   describe("standard schema validation", () => {
     it("strips additional properties not in the schema", () => {
       const schema = {
