@@ -7,6 +7,7 @@ describe("grant settings", () => {
       grantCode: "woodland",
       open: false,
       revision: 0,
+      windows: [],
     });
   });
   it.each([undefined, null, "true", 1])(
@@ -44,6 +45,7 @@ describe("grant settings", () => {
       grantCode: "woodland",
       open: true,
       revision: 0,
+      windows: [],
     });
   });
 
@@ -72,7 +74,12 @@ describe("grant settings", () => {
           payload: expect.objectContaining({
             errorCode: "GRANT_SETTINGS_CHANGED",
             details: {
-              current: { grantCode: "woodland", open: true, revision: 5 },
+              current: {
+                grantCode: "woodland",
+                open: true,
+                revision: 5,
+                windows: [],
+              },
             },
           }),
         }),
