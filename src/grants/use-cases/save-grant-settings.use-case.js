@@ -51,10 +51,10 @@ const saveWithAudit = withAudit(
   async ({ grantCode, open, revision }, session) => {
     const settings = await findSettingsOrClosed(grantCode, session);
     settings.checkRevision(revision);
-    const previous = settings.toDocument();
+    const previous = settings.toRepresentation();
     settings.setOpen(open);
     await commitGrantSettings(settings, revision, session);
-    return { previous, representation: settings.toDocument() };
+    return { previous, representation: settings.toRepresentation() };
   },
   buildSaveAudit,
 );

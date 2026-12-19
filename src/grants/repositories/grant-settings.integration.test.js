@@ -21,6 +21,7 @@ const headers = {
   "x-actor-id": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
 };
 const url = "/grant-admin/grants/woodland/settings";
+const windowsUrl = "/grant-admin/grants/woodland/windows";
 const allowListUrl = "/grant-admin/grants/woodland/allow-list";
 const checkUrl = "/api/allow-list/grants/woodland/sbi/900000002/crn/9000000001";
 const request = (method, path, payload) =>
@@ -42,6 +43,8 @@ beforeAll(async () => {
     await import("../../common/get-request-context.js"));
   const { getGrantSettingsRoute, saveGrantSettingsRoute } =
     await import("../../grant-admin/routes/grant-settings.route.js");
+  const { addGrantWindowRoute } =
+    await import("../../grant-admin/routes/add-grant-window.route.js");
   const { getAllowListRoute } =
     await import("../../grant-admin/routes/get-allow-list.route.js");
   const { replaceAllowListRoute } =
@@ -59,6 +62,7 @@ beforeAll(async () => {
   server.route([
     getGrantSettingsRoute,
     saveGrantSettingsRoute,
+    addGrantWindowRoute,
     getAllowListRoute,
     replaceAllowListRoute,
     checkAllowListRoute,
@@ -120,6 +124,7 @@ describe("grant settings Mongo integration", () => {
       grantCode: "woodland",
       open: false,
       revision: 0,
+      windows: [],
     });
     expect((await request("GET", checkUrl)).result).toEqual({ allowed: false });
     expect(await db.collection("grant_settings").countDocuments()).toBe(0);
@@ -130,6 +135,7 @@ describe("grant settings Mongo integration", () => {
       grantCode: "woodland",
       open: true,
       revision: 1,
+      windows: [],
     });
     expect((await request("GET", checkUrl)).result).toEqual({ allowed: true });
     await request("PUT", url, { open: false, revision: 1 });
@@ -150,8 +156,18 @@ describe("grant settings Mongo integration", () => {
       audit: {
         status: "success",
         details: {
-          oldSettings: { grantCode: "woodland", open: false, revision: 0 },
-          newSettings: { grantCode: "woodland", open: true, revision: 1 },
+          oldSettings: {
+            grantCode: "woodland",
+            open: false,
+            revision: 0,
+            windows: [],
+          },
+          newSettings: {
+            grantCode: "woodland",
+            open: true,
+            revision: 1,
+            windows: [],
+          },
         },
       },
     });
@@ -180,6 +196,7 @@ describe("grant settings Mongo integration", () => {
       grantCode: "woodland",
       open: false,
       revision: 1,
+      windows: [],
     });
   });
 
@@ -191,7 +208,12 @@ describe("grant settings Mongo integration", () => {
     expect(stale.result).toMatchObject({
       errorCode: "GRANT_SETTINGS_CHANGED",
       details: {
-        current: { grantCode: "woodland", open: true, revision: 1 },
+        current: {
+          grantCode: "woodland",
+          open: true,
+          revision: 1,
+          windows: [],
+        },
       },
     });
     expect(
@@ -330,7 +352,222 @@ describe("grant settings Mongo integration", () => {
       grantCode: "woodland",
       open: false,
       revision: 0,
+      windows: [],
     });
     expect(await db.collection("grant_settings").countDocuments()).toBe(0);
+  });
+
+  describe("adding windows", () => {
+    const round = (name, opensAt, closesAt, revision) => ({
+      name,
+      opensAt,
+      closesAt,
+      revision,
+    });
+    const addWindow = (body) => request("POST", windowsUrl, body);
+    const auditsFor = (action) =>
+      db
+        .collection("outbox")
+        .find({ "event.audit.entities.action": action })
+        .toArray();
+    const first = round(
+      "Round 1",
+      "2099-01-01T00:00:00Z",
+      "2099-02-01T00:00:00Z",
+      0,
+    );
+
+    beforeEach(async () => {
+      ({ up } =
+        await import("../../../migrations/20261023120000-add-grant-settings-index.js"));
+      await up(db);
+    });
+
+    it("saves the window, answers 201 and moves the revision on", async () => {
+      const response = await addWindow(first);
+      expect(response.statusCode).toBe(201);
+      expect(response.result).toMatchObject({
+        grantCode: "woodland",
+        open: false,
+        revision: 1,
+        windows: [
+          {
+            name: "Round 1",
+            opensAt: "2099-01-01T00:00:00.000Z",
+            closesAt: "2099-02-01T00:00:00.000Z",
+            status: "upcoming",
+          },
+        ],
+      });
+      expect((await request("GET", url)).result).toEqual(response.result);
+      const stored = await db
+        .collection("grant_settings")
+        .findOne({ grantCode: "woodland" });
+      expect(stored.windows[0].opensAt).toBeInstanceOf(Date);
+      expect(stored.windows[0]).not.toHaveProperty("status");
+      const audits = await auditsFor("ADD_GRANT_WINDOW");
+      expect(audits).toHaveLength(1);
+      expect(audits[0].event.audit).toMatchObject({
+        status: "success",
+        details: {
+          windowId: response.result.windows[0].id,
+          oldSettings: { revision: 0, windows: [] },
+          newSettings: { revision: 1 },
+        },
+      });
+    });
+
+    it("keeps the windows when the status or allow list is saved", async () => {
+      await addWindow(first);
+      await request("PUT", url, { open: true, revision: 1 });
+      await request("PUT", allowListUrl, {
+        sbi: "900000002",
+        crn: "",
+        revision: 2,
+      });
+      const { result } = await request("GET", url);
+      expect(result).toMatchObject({ open: true, revision: 3 });
+      expect(result.windows).toHaveLength(1);
+    });
+
+    it("refuses a stale revision, keeping the settings and recording only the refusal", async () => {
+      await addWindow(first);
+      const stale = await addWindow(
+        round("Round 2", "2099-03-01T00:00:00Z", "2099-04-01T00:00:00Z", 0),
+      );
+      expect(stale.statusCode).toBe(409);
+      expect(stale.result.errorCode).toBe("GRANT_SETTINGS_CHANGED");
+      const { result } = await request("GET", url);
+      expect(result.revision).toBe(1);
+      expect(result.windows).toHaveLength(1);
+      const audits = await auditsFor("ADD_GRANT_WINDOW");
+      expect(audits.map(({ event }) => event.audit.status).sort()).toEqual([
+        "failure",
+        "success",
+      ]);
+    });
+
+    it("lets only one of two overlapping windows saved at the same moment win", async () => {
+      const [one, other] = await Promise.all([
+        addWindow(
+          round("Admin one", "2099-01-01T00:00:00Z", "2099-03-01T00:00:00Z", 0),
+        ),
+        addWindow(
+          round("Admin two", "2099-02-01T00:00:00Z", "2099-04-01T00:00:00Z", 0),
+        ),
+      ]);
+      expect([one.statusCode, other.statusCode].sort()).toEqual([201, 409]);
+      const { result } = await request("GET", url);
+      expect(result.windows).toHaveLength(1);
+      expect(result.revision).toBe(1);
+      const loser = one.statusCode === 409 ? one : other;
+      expect(loser.result.errorCode).toBe("GRANT_SETTINGS_CHANGED");
+
+      const retry = await addWindow(
+        round(
+          "Admin two",
+          loser === one ? "2099-01-01T00:00:00Z" : "2099-02-01T00:00:00Z",
+          loser === one ? "2099-03-01T00:00:00Z" : "2099-04-01T00:00:00Z",
+          1,
+        ),
+      );
+      expect(retry.statusCode).toBe(400);
+      expect(retry.result.errorCode).toBe("GRANT_WINDOW_VALIDATION_FAILED");
+      expect(retry.result.details.overlaps).toHaveLength(1);
+    });
+
+    it("refuses a window that breaks a rule, with every problem, and saves nothing", async () => {
+      const refused = await addWindow(
+        round("  ", "2099-01-01T00:00:00Z", "2098-01-01T00:00:00Z", 0),
+      );
+      expect(refused.statusCode).toBe(400);
+      expect(refused.result).toMatchObject({
+        errorCode: "GRANT_WINDOW_VALIDATION_FAILED",
+        details: {
+          name: ["NAME_REQUIRED"],
+          closesAt: ["CLOSES_AT_NOT_AFTER_OPENS_AT"],
+        },
+      });
+      expect(await db.collection("grant_settings").countDocuments()).toBe(0);
+      const audits = await auditsFor("ADD_GRANT_WINDOW");
+      expect(audits).toHaveLength(1);
+      expect(audits[0].event.audit).toMatchObject({
+        status: "failure",
+        details: { errorCode: "GRANT_WINDOW_VALIDATION_FAILED" },
+      });
+    });
+
+    it("checks the revision before any other rule", async () => {
+      await addWindow(first);
+      const stale = await addWindow(round("", "", "", 0));
+      expect(stale.statusCode).toBe(409);
+    });
+
+    it("checks access before the revision", async () => {
+      const { findCwUserRoles } =
+        await import("../../grant-admin/repositories/cw-users.repository.js");
+      findCwUserRoles.mockResolvedValueOnce({ roles: ["ROLE_OTHER_ADMIN"] });
+      await addWindow(first);
+      const denied = await (async () => {
+        findCwUserRoles.mockResolvedValueOnce({ roles: ["ROLE_OTHER_ADMIN"] });
+        return addWindow({ ...first, revision: 99 });
+      })();
+      expect(denied.statusCode).toBe(403);
+    });
+
+    it.each([
+      ["no revision", { ...first, revision: undefined }],
+      ["a text revision", { ...first, revision: "0" }],
+      ["a fractional revision", { ...first, revision: 0.5 }],
+      ["an unknown field", { ...first, extra: true }],
+      ["a numeric name", { ...first, name: 7 }],
+    ])("answers 400 with no errorCode for %s", async (_, body) => {
+      const response = await addWindow(body);
+      expect(response.statusCode).toBe(400);
+      expect(response.result.errorCode).toBeUndefined();
+      expect(await db.collection("grant_settings").countDocuments()).toBe(0);
+    });
+
+    it("answers 400 for an empty name or a missing date, saving nothing", async () => {
+      const response = await addWindow({ revision: 0, name: "" });
+      expect(response.statusCode).toBe(400);
+      expect(response.result.details).toEqual({
+        name: ["NAME_REQUIRED"],
+        opensAt: ["OPENS_AT_REQUIRED"],
+        closesAt: ["CLOSES_AT_REQUIRED"],
+      });
+    });
+
+    it("keeps nothing when the audit insert fails", async () => {
+      const original = Collection.prototype.insertMany;
+      const insert = vi
+        .spyOn(Collection.prototype, "insertMany")
+        .mockImplementation(function (...args) {
+          if (this.collectionName === "outbox")
+            throw new Error("Audit unavailable");
+          return original.apply(this, args);
+        });
+      const response = await addWindow(first);
+      insert.mockRestore();
+      expect(response.statusCode).toBe(500);
+      expect(await db.collection("grant_settings").countDocuments()).toBe(0);
+      expect((await request("GET", url)).result).toMatchObject({
+        revision: 0,
+        windows: [],
+      });
+    });
+
+    it("does not change the revision when only viewing", async () => {
+      await addWindow(first);
+      await request("GET", url);
+      await request("GET", allowListUrl);
+      expect((await request("GET", url)).result.revision).toBe(1);
+    });
+
+    it("saves an unescaped name as plain text", async () => {
+      const name = "<script>alert(1)</script>";
+      const response = await addWindow({ ...first, name });
+      expect(response.result.windows[0].name).toBe(name);
+    });
   });
 });

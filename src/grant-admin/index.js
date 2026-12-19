@@ -20,6 +20,7 @@ import { getClaimsRoute } from "./routes/get-claims.route.js";
 import { getEntitlementRoute } from "./routes/get-entitlement.route.js";
 import { getEventRoute } from "./routes/get-event.route.js";
 import { getEventStatusRoute } from "./routes/get-event-status.route.js";
+import { addGrantWindowRoute } from "./routes/add-grant-window.route.js";
 import { getAllowListRoute } from "./routes/get-allow-list.route.js";
 import { fetchGrantDefinitionsRoute } from "./routes/fetch-grant-definitions.route.js";
 import { fetchWorkflowDefinitionRoute } from "./routes/fetch-workflow-definition.route.js";
@@ -96,6 +97,7 @@ export const grantAdmin = {
       getAllowListRoute,
       getGrantSettingsRoute,
       saveGrantSettingsRoute,
+      addGrantWindowRoute,
       replaceAllowListRoute,
       redriveEventRoute,
       purgeEventRoute,
