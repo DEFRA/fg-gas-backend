@@ -91,4 +91,58 @@ describe("grant settings", () => {
     const error = settingsChanged(GrantSettings.closed("woodland"));
     expect(error.output.payload.details.current.revision).toBe(0);
   });
+
+  describe("removing a window", () => {
+    const stored = (id, opensAt, closesAt) => ({
+      id,
+      name: `Window ${id}`,
+      opensAt: new Date(opensAt),
+      closesAt: new Date(closesAt),
+    });
+    const settings = () =>
+      new GrantSettings({
+        grantCode: "woodland",
+        open: true,
+        windows: [
+          stored("aaaa", "2020-01-01T00:00:00Z", "2020-02-01T00:00:00Z"),
+          stored("bbbb", "2099-01-01T00:00:00Z", "2099-02-01T00:00:00Z"),
+        ],
+      });
+
+    it("removes the window and hands it back", () => {
+      const current = settings();
+      expect(current.removeWindow("aaaa").id).toBe("aaaa");
+      expect(current.windows.map(({ id }) => id)).toEqual(["bbbb"]);
+    });
+
+    it("refuses a window that is not there, changing nothing", () => {
+      const current = settings();
+      expect(() => current.removeWindow("cccc")).toThrow(
+        expect.objectContaining({
+          output: expect.objectContaining({
+            statusCode: 404,
+            payload: expect.objectContaining({
+              errorCode: "GRANT_WINDOW_NOT_FOUND",
+            }),
+          }),
+        }),
+      );
+      expect(current.windows).toHaveLength(2);
+    });
+
+    it("describes one window with its status at the time given", () => {
+      expect(
+        settings().windowRepresentation(
+          "bbbb",
+          new Date("2099-01-15T00:00:00Z"),
+        ),
+      ).toEqual({
+        id: "bbbb",
+        name: "Window bbbb",
+        opensAt: "2099-01-01T00:00:00.000Z",
+        closesAt: "2099-02-01T00:00:00.000Z",
+        status: "open",
+      });
+    });
+  });
 });

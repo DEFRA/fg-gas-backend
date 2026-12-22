@@ -45,6 +45,8 @@ beforeAll(async () => {
     await import("../../grant-admin/routes/grant-settings.route.js");
   const { addGrantWindowRoute } =
     await import("../../grant-admin/routes/add-grant-window.route.js");
+  const { getGrantWindowRoute, removeGrantWindowRoute } =
+    await import("../../grant-admin/routes/remove-grant-window.route.js");
   const { getAllowListRoute } =
     await import("../../grant-admin/routes/get-allow-list.route.js");
   const { replaceAllowListRoute } =
@@ -63,6 +65,8 @@ beforeAll(async () => {
     getGrantSettingsRoute,
     saveGrantSettingsRoute,
     addGrantWindowRoute,
+    getGrantWindowRoute,
+    removeGrantWindowRoute,
     getAllowListRoute,
     replaceAllowListRoute,
     checkAllowListRoute,
@@ -568,6 +572,189 @@ describe("grant settings Mongo integration", () => {
       const name = "<script>alert(1)</script>";
       const response = await addWindow({ ...first, name });
       expect(response.result.windows[0].name).toBe(name);
+    });
+  });
+
+  describe("removing windows", () => {
+    const addWindow = (name, opensAt, closesAt, revision) =>
+      request("POST", windowsUrl, { name, opensAt, closesAt, revision });
+    const windowUrl = (id) => `${windowsUrl}/${id}`;
+    const remove = (id, revision) =>
+      request("POST", `${windowUrl(id)}/remove`, { revision });
+    const auditsFor = (action) =>
+      db
+        .collection("outbox")
+        .find({ "event.audit.entities.action": action })
+        .toArray();
+    const windowIds = async () =>
+      (await request("GET", url)).result.windows.map(({ id }) => id);
+    const past = ["2020-01-01T00:00:00Z", "2020-02-01T00:00:00Z"];
+    const current = ["2020-03-01T00:00:00Z", "2099-03-01T00:00:00Z"];
+    const upcoming = ["2099-04-01T00:00:00Z", "2099-05-01T00:00:00Z"];
+
+    beforeEach(async () => {
+      ({ up } =
+        await import("../../../migrations/20261023120000-add-grant-settings-index.js"));
+      await up(db);
+      await addWindow("Ended", ...past, 0);
+      await addWindow("Open", ...current, 1);
+      await addWindow("Upcoming", ...upcoming, 2);
+    });
+
+    it("shows one window with the revision, and changes nothing", async () => {
+      const [, openId] = await windowIds();
+      const response = await request("GET", windowUrl(openId));
+      expect(response.statusCode).toBe(200);
+      expect(response.result).toEqual({
+        revision: 3,
+        window: {
+          id: openId,
+          name: "Open",
+          opensAt: "2020-03-01T00:00:00.000Z",
+          closesAt: "2099-03-01T00:00:00.000Z",
+          status: "open",
+        },
+      });
+      expect((await request("GET", url)).result.revision).toBe(3);
+      expect(await auditsFor("VIEW_GRANT_WINDOW")).toHaveLength(1);
+    });
+
+    it("answers 404 for a window that does not exist", async () => {
+      const response = await request("GET", windowUrl("ffff"));
+      expect(response.statusCode).toBe(404);
+      expect(response.result.errorCode).toBe("GRANT_WINDOW_NOT_FOUND");
+    });
+
+    it.each([
+      ["ended", 0],
+      ["open", 1],
+      ["upcoming", 2],
+    ])("removes a window that is %s", async (status, index) => {
+      const ids = await windowIds();
+      const response = await remove(ids[index], 3);
+      expect(response.statusCode).toBe(200);
+      expect(response.result.revision).toBe(4);
+      expect(response.result.windows.map(({ id }) => id)).toEqual(
+        ids.filter((id) => id !== ids[index]),
+      );
+      expect(await windowIds()).toEqual(
+        response.result.windows.map(({ id }) => id),
+      );
+      const [audit] = await auditsFor("REMOVE_GRANT_WINDOW");
+      expect(audit.event.audit).toMatchObject({
+        status: "success",
+        details: {
+          windowId: ids[index],
+          removedWindow: { id: ids[index], status },
+          oldSettings: { revision: 3 },
+          newSettings: { revision: 4 },
+        },
+      });
+    });
+
+    it("keeps the other windows, the status and the allow list", async () => {
+      await request("PUT", url, { open: true, revision: 3 });
+      const [first] = await windowIds();
+      await remove(first, 4);
+      const { result } = await request("GET", url);
+      expect(result).toMatchObject({ open: true, revision: 5 });
+      expect(result.windows).toHaveLength(2);
+    });
+
+    it("refuses a stale revision, removing nothing and keeping the revision", async () => {
+      const [first] = await windowIds();
+      const response = await remove(first, 2);
+      expect(response.statusCode).toBe(409);
+      expect(response.result.errorCode).toBe("GRANT_SETTINGS_CHANGED");
+      const { result } = await request("GET", url);
+      expect(result.revision).toBe(3);
+      expect(result.windows).toHaveLength(3);
+      const audits = await auditsFor("REMOVE_GRANT_WINDOW");
+      expect(audits.map(({ event }) => event.audit.status)).toEqual([
+        "failure",
+      ]);
+    });
+
+    it("answers 409 when the window was already removed by someone else", async () => {
+      const [first] = await windowIds();
+      expect((await remove(first, 3)).statusCode).toBe(200);
+      const again = await remove(first, 3);
+      expect(again.statusCode).toBe(409);
+      expect(again.result.errorCode).toBe("GRANT_SETTINGS_CHANGED");
+      expect((await request("GET", url)).result.revision).toBe(4);
+    });
+
+    it("answers 409 when any other change was made since the page opened", async () => {
+      const [first] = await windowIds();
+      await request("PUT", url, { open: true, revision: 3 });
+      expect((await remove(first, 3)).statusCode).toBe(409);
+      expect(await windowIds()).toHaveLength(3);
+    });
+
+    it("lets only one of two removals at the same revision through", async () => {
+      const [first, second] = await windowIds();
+      const results = await Promise.all([remove(first, 3), remove(second, 3)]);
+      expect(results.map(({ statusCode }) => statusCode).sort()).toEqual([
+        200, 409,
+      ]);
+      expect(await windowIds()).toHaveLength(2);
+    });
+
+    it("answers 404 for a window that never existed, at the current revision", async () => {
+      const response = await remove("ffff", 3);
+      expect(response.statusCode).toBe(404);
+      expect(response.result.errorCode).toBe("GRANT_WINDOW_NOT_FOUND");
+      expect((await request("GET", url)).result.revision).toBe(3);
+    });
+
+    it("checks the revision before whether the window exists", async () => {
+      expect((await remove("ffff", 0)).statusCode).toBe(409);
+    });
+
+    it("checks access before the revision, for the view and the removal", async () => {
+      const { findCwUserRoles } =
+        await import("../../grant-admin/repositories/cw-users.repository.js");
+      const [first] = await windowIds();
+      findCwUserRoles.mockResolvedValueOnce({ roles: ["ROLE_OTHER_ADMIN"] });
+      expect((await remove(first, 99)).statusCode).toBe(403);
+      findCwUserRoles.mockResolvedValueOnce({ roles: ["ROLE_OTHER_ADMIN"] });
+      expect((await request("GET", windowUrl(first))).statusCode).toBe(403);
+      expect(await windowIds()).toHaveLength(3);
+    });
+
+    it.each([
+      ["no revision", {}],
+      ["a text revision", { revision: "3" }],
+      ["a fractional revision", { revision: 3.5 }],
+      ["an unknown field", { revision: 3, extra: true }],
+    ])("answers 400 with no errorCode for %s", async (_, body) => {
+      const [first] = await windowIds();
+      const response = await request(
+        "POST",
+        `${windowUrl(first)}/remove`,
+        body,
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.result.errorCode).toBeUndefined();
+      expect(await windowIds()).toHaveLength(3);
+    });
+
+    it("keeps everything when the audit insert fails", async () => {
+      const [first] = await windowIds();
+      const original = Collection.prototype.insertMany;
+      const insert = vi
+        .spyOn(Collection.prototype, "insertMany")
+        .mockImplementation(function (...args) {
+          if (this.collectionName === "outbox")
+            throw new Error("Audit unavailable");
+          return original.apply(this, args);
+        });
+      const response = await remove(first, 3);
+      insert.mockRestore();
+      expect(response.statusCode).toBe(500);
+      const { result } = await request("GET", url);
+      expect(result.revision).toBe(3);
+      expect(result.windows).toHaveLength(3);
     });
   });
 });

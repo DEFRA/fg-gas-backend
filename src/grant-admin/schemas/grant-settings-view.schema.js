@@ -1,7 +1,7 @@
 import Joi from "joi";
 import { revisionSchema } from "./revision.schema.js";
 
-const windowSchema = Joi.object({
+export const windowSchema = Joi.object({
   id: Joi.string().required(),
   name: Joi.string().required(),
   opensAt: Joi.string().isoDate().required(),
@@ -15,3 +15,8 @@ export const grantSettingsViewSchema = Joi.object({
   revision: revisionSchema,
   windows: Joi.array().items(windowSchema).required(),
 }).label("GrantSettings");
+
+export const grantWindowViewSchema = Joi.object({
+  revision: revisionSchema,
+  window: windowSchema.required(),
+}).label("GrantWindow");

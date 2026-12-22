@@ -472,6 +472,16 @@ overlap, and past dates are accepted. A refusal is a 400
 `{ windowId, name, opensAt, closesAt, overlap }` with `overlap` one of
 `OPENS_INSIDE`, `CLOSES_INSIDE` or `COVERS`.
 
+`GET /grant-admin/grants/{code}/windows/{windowId}` returns
+`{ revision, window }` for one window (404 `GRANT_WINDOW_NOT_FOUND` if it no
+longer exists). `POST /grant-admin/grants/{code}/windows/{windowId}/remove`
+with `{ revision }` deletes a window whatever its status and answers 200 with
+the settings. It checks the request shape, then access, then the revision, in
+the same transaction as the deletion and the audit outbox write
+(`REMOVE_GRANT_WINDOW`, which keeps the removed window). Removing a window
+someone else has already removed is a 409 `GRANT_SETTINGS_CHANGED`, as the
+earlier removal moved the revision on.
+
 #### Revoke
 
 Revoke a token in Grant Admin. It stops working on the next request, and stays

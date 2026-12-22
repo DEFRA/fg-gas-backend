@@ -24,6 +24,20 @@ const hasValidWindows = ({ windows }) =>
   windows === undefined ||
   (Array.isArray(windows) && windows.every(isStoredWindow));
 
+const windowRepresentation = (window, now) => ({
+  id: window.id,
+  name: window.name,
+  opensAt: window.opensAt.toISOString(),
+  closesAt: window.closesAt.toISOString(),
+  status: windowStatus(window, now),
+});
+
+export const windowNotFound = () => {
+  const error = Boom.notFound("Grant window not found");
+  error.output.payload.errorCode = "GRANT_WINDOW_NOT_FOUND";
+  return error;
+};
+
 export const settingsChanged = (current) => {
   const error = Boom.conflict("Grant settings have changed");
   error.output.payload.errorCode = "GRANT_SETTINGS_CHANGED";
@@ -67,14 +81,27 @@ export class GrantSettings {
       grantCode: this.grantCode,
       open: this.open,
       revision: this.revision,
-      windows: this.windows.map((window) => ({
-        id: window.id,
-        name: window.name,
-        opensAt: window.opensAt.toISOString(),
-        closesAt: window.closesAt.toISOString(),
-        status: windowStatus(window, now),
-      })),
+      windows: this.windows.map((window) => windowRepresentation(window, now)),
     };
+  }
+
+  // Throws 404 when there is no such window, whatever its status.
+  findWindow(windowId) {
+    const window = this.windows.find(({ id }) => id === windowId);
+    if (!window) {
+      throw windowNotFound();
+    }
+    return window;
+  }
+
+  windowRepresentation(windowId, now = new Date()) {
+    return windowRepresentation(this.findWindow(windowId), now);
+  }
+
+  removeWindow(windowId) {
+    const window = this.findWindow(windowId);
+    this.windows = this.windows.filter(({ id }) => id !== windowId);
+    return window;
   }
 
   addWindow(candidate) {
