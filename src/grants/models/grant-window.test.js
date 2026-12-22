@@ -45,12 +45,17 @@ describe("window names", () => {
     expect(cleanWindowName(name)).toBe(expected ?? name);
   });
 
-  it("keeps the admin's capitals and allows duplicates of another name", () => {
-    const window = validateNewWindow(
-      { ...valid, name: "ROUND 2 applications" },
-      [],
+  it("keeps the admin's capitals and allows the same name as another window", () => {
+    const sameName = validateNewWindow(
+      { ...valid, name: "Round 2 applications" },
+      existing,
     );
-    expect(window.name).toBe("ROUND 2 applications");
+    expect(sameName.name).toBe("Round 2 applications");
+    const otherCase = validateNewWindow(
+      { ...valid, name: "ROUND 2 applications" },
+      existing,
+    );
+    expect(otherCase.name).toBe("ROUND 2 applications");
   });
 
   it.each([undefined, null, "", "   ", "\u00a0\n"])(
@@ -226,7 +231,7 @@ describe("window overlaps", () => {
       validateNewWindow(
         {
           ...valid,
-          opensAt: "2027-11-01T02:00:00Z",
+          opensAt: "2027-10-31T02:00:00Z",
           closesAt: "2027-12-01T00:00:00Z",
         },
         closing,
@@ -271,10 +276,10 @@ describe("window status and ids", () => {
     expect(windowStatus(window, at(now))).toBe(status);
   });
 
-  it("makes short ids that are not already used", () => {
-    const id = newWindowId(existing);
-    expect(id).toMatch(/^[0-9a-f]{4}$/);
-    expect(id).not.toBe("b7c1");
+  it("makes a new random id each time, so a removed window's id is not reused", () => {
+    const ids = new Set(Array.from({ length: 1000 }, () => newWindowId()));
+    expect(ids.size).toBe(1000);
+    expect([...ids][0]).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
 
@@ -294,7 +299,7 @@ describe("settings with windows", () => {
     const { windows } = settings.toRepresentation(at("2098-12-01T00:00:00Z"));
     expect(windows.map(({ name }) => name)).toEqual(["Earlier", "Later"]);
     expect(windows[0]).toEqual({
-      id: expect.stringMatching(/^[0-9a-f]{4}$/),
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       name: "Earlier",
       opensAt: "2099-01-01T00:00:00.000Z",
       closesAt: "2099-02-01T00:00:00.000Z",

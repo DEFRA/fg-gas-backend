@@ -33,9 +33,9 @@ const windowRepresentation = (window, now) => ({
 });
 
 export const windowNotFound = () => {
-  const error = Boom.notFound("Grant window not found");
-  error.output.payload.errorCode = "GRANT_WINDOW_NOT_FOUND";
-  return error;
+  return Boom.notFound("Grant window not found", {
+    auditCode: "GRANT_WINDOW_NOT_FOUND",
+  });
 };
 
 export const settingsChanged = (current) => {
@@ -106,7 +106,7 @@ export class GrantSettings {
 
   addWindow(candidate) {
     const window = {
-      id: newWindowId(this.windows),
+      id: newWindowId(),
       ...validateNewWindow(candidate, this.windows),
     };
     this.windows = [...this.windows, window].sort(byOpeningTime);

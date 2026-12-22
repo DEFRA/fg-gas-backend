@@ -21,10 +21,8 @@ import { getEntitlementRoute } from "./routes/get-entitlement.route.js";
 import { getEventRoute } from "./routes/get-event.route.js";
 import { getEventStatusRoute } from "./routes/get-event-status.route.js";
 import { addGrantWindowRoute } from "./routes/add-grant-window.route.js";
-import {
-  getGrantWindowRoute,
-  removeGrantWindowRoute,
-} from "./routes/remove-grant-window.route.js";
+import { getGrantWindowRoute } from "./routes/get-grant-window.route.js";
+import { removeGrantWindowRoute } from "./routes/remove-grant-window.route.js";
 import { getAllowListRoute } from "./routes/get-allow-list.route.js";
 import { fetchGrantDefinitionsRoute } from "./routes/fetch-grant-definitions.route.js";
 import { fetchWorkflowDefinitionRoute } from "./routes/fetch-workflow-definition.route.js";

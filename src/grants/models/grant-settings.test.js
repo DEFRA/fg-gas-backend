@@ -119,12 +119,8 @@ describe("grant settings", () => {
       const current = settings();
       expect(() => current.removeWindow("cccc")).toThrow(
         expect.objectContaining({
-          output: expect.objectContaining({
-            statusCode: 404,
-            payload: expect.objectContaining({
-              errorCode: "GRANT_WINDOW_NOT_FOUND",
-            }),
-          }),
+          output: expect.objectContaining({ statusCode: 404 }),
+          data: { auditCode: "GRANT_WINDOW_NOT_FOUND" },
         }),
       );
       expect(current.windows).toHaveLength(2);

@@ -45,7 +45,9 @@ beforeAll(async () => {
     await import("../../grant-admin/routes/grant-settings.route.js");
   const { addGrantWindowRoute } =
     await import("../../grant-admin/routes/add-grant-window.route.js");
-  const { getGrantWindowRoute, removeGrantWindowRoute } =
+  const { getGrantWindowRoute } =
+    await import("../../grant-admin/routes/get-grant-window.route.js");
+  const { removeGrantWindowRoute } =
     await import("../../grant-admin/routes/remove-grant-window.route.js");
   const { getAllowListRoute } =
     await import("../../grant-admin/routes/get-allow-list.route.js");
@@ -622,7 +624,7 @@ describe("grant settings Mongo integration", () => {
     it("answers 404 for a window that does not exist", async () => {
       const response = await request("GET", windowUrl("ffff"));
       expect(response.statusCode).toBe(404);
-      expect(response.result.errorCode).toBe("GRANT_WINDOW_NOT_FOUND");
+      expect(response.result.errorCode).toBeUndefined();
     });
 
     it.each([
@@ -703,7 +705,7 @@ describe("grant settings Mongo integration", () => {
     it("answers 404 for a window that never existed, at the current revision", async () => {
       const response = await remove("ffff", 3);
       expect(response.statusCode).toBe(404);
-      expect(response.result.errorCode).toBe("GRANT_WINDOW_NOT_FOUND");
+      expect(response.result.errorCode).toBeUndefined();
       expect((await request("GET", url)).result.revision).toBe(3);
     });
 

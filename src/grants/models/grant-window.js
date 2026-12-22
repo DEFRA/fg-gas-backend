@@ -1,5 +1,5 @@
 import Boom from "@hapi/boom";
-import { randomBytes } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 export const MAX_NAME_LENGTH = 100;
 
@@ -93,10 +93,6 @@ const refusal = (details) => {
   return error;
 };
 
-/**
- * Checks every rule for a new window and reports every problem at once, or
- * answers with the cleaned window.
- */
 const timingProblems = (opens, closes, existing) => {
   if (!opens.instant || !closes.instant) {
     return {};
@@ -111,6 +107,10 @@ const timingProblems = (opens, closes, existing) => {
   return overlaps.length > 0 ? { overlaps } : {};
 };
 
+/**
+ * Checks every rule for a new window and reports every problem at once, or
+ * answers with the cleaned window.
+ */
 export const validateNewWindow = ({ name, opensAt, closesAt }, existing) => {
   const nameCheck = checkName(name);
   const opens = checkInstant(opensAt, "OPENS_AT");
@@ -132,14 +132,8 @@ export const validateNewWindow = ({ name, opensAt, closesAt }, existing) => {
   };
 };
 
-export const newWindowId = (existing) => {
-  const taken = new Set(existing.map((window) => window.id));
-  let candidate;
-  do {
-    candidate = randomBytes(2).toString("hex");
-  } while (taken.has(candidate));
-  return candidate;
-};
+// A random UUID, so that the id of a removed window is not given to a later one.
+export const newWindowId = () => randomUUID();
 
 export const windowStatus = ({ opensAt, closesAt }, now) => {
   if (now < opensAt) {

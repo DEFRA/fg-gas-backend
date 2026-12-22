@@ -445,8 +445,9 @@ revision increase and the audit outbox write. A stale save is a 409
 
 #### Grant windows
 
-A grant's settings also hold its `windows`: periods when it accepts
-applications. Reads (`GET /grant-admin/grants/{code}/settings`) return them
+A grant's settings also hold its `windows`: named periods with an opening and
+a closing time. They are recorded and shown, but nothing yet uses them to
+decide when the grant accepts applications. Reads (`GET /grant-admin/grants/{code}/settings`) return them
 sorted by opening time as `{ id, name, opensAt, closesAt, status }`, with the
 instants in UTC and `status` one of `upcoming`, `open` or `ended` as at the
 read. A window is open from `opensAt` up to, but not including, `closesAt`.
@@ -473,7 +474,7 @@ overlap, and past dates are accepted. A refusal is a 400
 `OPENS_INSIDE`, `CLOSES_INSIDE` or `COVERS`.
 
 `GET /grant-admin/grants/{code}/windows/{windowId}` returns
-`{ revision, window }` for one window (404 `GRANT_WINDOW_NOT_FOUND` if it no
+`{ revision, window }` for one window (404, with no `errorCode`, if it no
 longer exists). `POST /grant-admin/grants/{code}/windows/{windowId}/remove`
 with `{ revision }` deletes a window whatever its status and answers 200 with
 the settings. It checks the request shape, then access, then the revision, in
