@@ -48,6 +48,7 @@ describe("grant-admin", () => {
       "get /grant-admin/grants/{code}/versions/{version}/overview",
       "get /grant-admin/grants/{code}/versions/{version}/payment",
       "get /grant-admin/grants/{code}/versions/{version}/phases",
+      "get /grant-admin/grants/{code}/windows/{windowId}",
       "get /grant-admin/home",
       "get /grant-admin/overview",
       "get /grant-admin/shell",
@@ -75,6 +76,8 @@ describe("grant-admin", () => {
       "post /grant-admin/grants/{code}/applications/{clientRef}/requirements/{requirementId}/restore",
       "post /grant-admin/grants/{code}/applications/{clientRef}/requirements/{requirementId}/split",
       "post /grant-admin/grants/{code}/versions/{version}/fetch",
+      "post /grant-admin/grants/{code}/windows",
+      "post /grant-admin/grants/{code}/windows/{windowId}/remove",
       "post /grant-admin/lists/query",
       "post /grant-admin/workflows/{code}/versions/{version}/fetch",
       "put /grant-admin/clients/{service}/{clientId}/tokens/{tokenId}/expiry",
@@ -121,6 +124,9 @@ describe("grant-admin", () => {
     ["GET", "/grant-admin/grants/woodland/allow-list"],
     ["GET", "/grant-admin/grants/woodland/settings"],
     ["PUT", "/grant-admin/grants/woodland/settings"],
+    ["POST", "/grant-admin/grants/woodland/windows"],
+    ["GET", "/grant-admin/grants/woodland/windows/a1b2"],
+    ["POST", "/grant-admin/grants/woodland/windows/a1b2/remove"],
   ])("protects %s %s from other authenticated clients", async (method, url) => {
     const server = hapi.server();
     server.auth.scheme("stub", () => ({

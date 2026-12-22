@@ -154,6 +154,7 @@ describe("grant settings HTTP interface", () => {
       grantCode: "woodland",
       open: false,
       revision: 0,
+      windows: [],
     });
     expect(documents).toEqual([]);
     expect(response.headers["cache-control"]).toBe("no-store");
@@ -164,6 +165,7 @@ describe("grant settings HTTP interface", () => {
       grantCode: "woodland",
       open: true,
       revision: 1,
+      windows: [],
     });
     await expect(checkGrantAllowListUseCase(applicant)).resolves.toEqual({
       allowed: true,
@@ -189,7 +191,7 @@ describe("grant settings HTTP interface", () => {
     ).resolves.toEqual({ allowed: false });
     expect(documents).toEqual([
       { grantCode: "other", open: true },
-      { grantCode: "woodland", open: true, revision: 3 },
+      { grantCode: "woodland", open: true, revision: 3, windows: [] },
     ]);
   });
   it.each([undefined, null, "true", "false", 0, 1])(
@@ -231,8 +233,18 @@ describe("grant settings HTTP interface", () => {
         ],
         details: {
           caller: "fg-grants-platform-admin",
-          oldSettings: { grantCode: "woodland", open: false, revision: 0 },
-          newSettings: { grantCode: "woodland", open: true, revision: 1 },
+          oldSettings: {
+            grantCode: "woodland",
+            open: false,
+            revision: 0,
+            windows: [],
+          },
+          newSettings: {
+            grantCode: "woodland",
+            open: true,
+            revision: 1,
+            windows: [],
+          },
         },
       }),
       session,
@@ -269,7 +281,12 @@ describe("grant settings HTTP interface", () => {
     expect(response.result).toMatchObject({
       errorCode: "GRANT_SETTINGS_CHANGED",
       details: {
-        current: { grantCode: "woodland", open: true, revision: 6 },
+        current: {
+          grantCode: "woodland",
+          open: true,
+          revision: 6,
+          windows: [],
+        },
       },
     });
     expect(documents).toEqual([
@@ -287,6 +304,7 @@ describe("grant settings HTTP interface", () => {
       grantCode: "woodland",
       open: false,
       revision: 1,
+      windows: [],
     });
   });
   it("checks access before the revision", async () => {

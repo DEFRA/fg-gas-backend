@@ -12,7 +12,7 @@ export const getGrantSettingsUseCase = auditedRead(
   async (args) => {
     await resolveGrantAdministration(args);
     const settings = await findSettingsOrClosed(args.grantCode);
-    return settings.toDocument();
+    return settings.toRepresentation();
   },
   ({ grantCode, caller }, result) =>
     buildAuditEvent({

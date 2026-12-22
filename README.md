@@ -443,6 +443,46 @@ revision, then the rules. The check is a conditional update on
 revision increase and the audit outbox write. A stale save is a 409
 `GRANT_SETTINGS_CHANGED` with `details.current`, and nothing is kept.
 
+#### Grant windows
+
+A grant's settings also hold its `windows`: named periods with an opening and
+a closing time. They are recorded and shown, but nothing yet uses them to
+decide when the grant accepts applications. Reads (`GET /grant-admin/grants/{code}/settings`) return them
+sorted by opening time as `{ id, name, opensAt, closesAt, status }`, with the
+instants in UTC and `status` one of `upcoming`, `open` or `ended` as at the
+read. A window is open from `opensAt` up to, but not including, `closesAt`.
+
+`POST /grant-admin/grants/{code}/windows` adds one. The body is
+`{ name, opensAt, closesAt, revision }`, with `opensAt` and `closesAt` as UTC
+instants on a whole minute (for example `2027-07-01T08:00:00Z`); GAS never
+reads a local time. It answers 201 with the settings. GAS checks the request
+shape, then access, then the revision, then the rules, in the same transaction
+as the change, the revision increase and the audit outbox write
+(`ADD_GRANT_WINDOW`).
+
+The rules are in the grants module. The name is cleaned (surrounding
+whitespace removed, inner runs collapsed to one space, NFC) and must be 1 to
+100 characters with no control characters. A window must close after it
+opens, and must not overlap another window; windows that touch do not
+overlap, and past dates are accepted. A refusal is a 400
+`GRANT_WINDOW_VALIDATION_FAILED` with every problem in `details`:
+`name`, `opensAt` and `closesAt` each list codes (`NAME_REQUIRED`,
+`NAME_TOO_LONG`, `NAME_INVALID_CHARACTERS`, `OPENS_AT_REQUIRED`,
+`OPENS_AT_INVALID`, `CLOSES_AT_REQUIRED`, `CLOSES_AT_INVALID`,
+`CLOSES_AT_NOT_AFTER_OPENS_AT`), and `overlaps` lists
+`{ windowId, name, opensAt, closesAt, overlap }` with `overlap` one of
+`OPENS_INSIDE`, `CLOSES_INSIDE` or `COVERS`.
+
+`GET /grant-admin/grants/{code}/windows/{windowId}` returns
+`{ revision, window }` for one window (404, with no `errorCode`, if it no
+longer exists). `POST /grant-admin/grants/{code}/windows/{windowId}/remove`
+with `{ revision }` deletes a window whatever its status and answers 200 with
+the settings. It checks the request shape, then access, then the revision, in
+the same transaction as the deletion and the audit outbox write
+(`REMOVE_GRANT_WINDOW`, which keeps the removed window). Removing a window
+someone else has already removed is a 409 `GRANT_SETTINGS_CHANGED`, as the
+earlier removal moved the revision on.
+
 #### Revoke
 
 Revoke a token in Grant Admin. It stops working on the next request, and stays

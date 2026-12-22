@@ -1,4 +1,3 @@
-import Boom from "@hapi/boom";
 import { withTransaction } from "../../common/with-transaction.js";
 import {
   PMC_0706_SECURITY,
@@ -15,6 +14,7 @@ import {
   commitGrantSettings,
   findSettingsOrClosed,
 } from "./commit-grant-settings.js";
+import { auditErrorCodeOf } from "./grant-settings-error-code.js";
 import { resolveGrantAdministration } from "./resolve-grant-administration.use-case.js";
 
 const countsOf = ({ global }) => ({
@@ -45,29 +45,10 @@ const replaceGrantAllowList = async (args, session) => {
   };
 };
 
-const DOMAIN_ERROR_CODES = new Set([
+const errorCodeOf = auditErrorCodeOf([
   "ALLOW_LIST_VALIDATION_FAILED",
   "GRANT_SETTINGS_CHANGED",
 ]);
-
-const statusErrorCodes = {
-  403: "GRANT_ADMIN_ACCESS_DENIED",
-  404: "GRANT_NOT_FOUND",
-};
-
-const errorCodeOf = (error) => {
-  if (!Boom.isBoom(error)) {
-    return "UNEXPECTED_FAILURE";
-  }
-
-  const domainErrorCode = error.output.payload.errorCode;
-
-  if (DOMAIN_ERROR_CODES.has(domainErrorCode)) {
-    return domainErrorCode;
-  }
-
-  return statusErrorCodes[error.output.statusCode] ?? "UNEXPECTED_FAILURE";
-};
 
 const buildReplaceGrantAllowListAudit = (
   [{ grantCode, caller }],
