@@ -133,12 +133,12 @@ export const validateNewWindow = ({ name, opensAt, closesAt }, existing) => {
 };
 
 export const newWindowId = (existing) => {
-  const taken = new Set(existing.map(({ id }) => id));
-  let id;
+  const taken = new Set(existing.map((window) => window.id));
+  let candidate;
   do {
-    id = randomBytes(2).toString("hex");
-  } while (taken.has(id));
-  return id;
+    candidate = randomBytes(2).toString("hex");
+  } while (taken.has(candidate));
+  return candidate;
 };
 
 export const windowStatus = ({ opensAt, closesAt }, now) => {
