@@ -121,6 +121,8 @@ const schema = Joi.object({
     .default(RETENTION_DAYS)
     .optional(),
   METRICS_ENABLED: Joi.boolean().default(false).optional(),
+  // Fixed applicant API responses for Grants UI; never enable in production.
+  APPLICANT_API_STUBS_ENABLED: Joi.boolean().default(false).optional(),
   // The kid assumed for a caller token that carries none.
   AGREEMENTS_JWT_DEFAULT_KID: Joi.string().optional(),
   // Extra verification secrets keyed by kid, for rotation beside AGREEMENTS_JWT_SECRET.
@@ -253,6 +255,7 @@ export const config = {
     token: vars.CW_BACKEND_TOKEN,
     timeoutMs: vars.CW_BACKEND_TIMEOUT_MS,
   },
+  applicantApiStubsEnabled: vars.APPLICANT_API_STUBS_ENABLED,
   enableTestEndpoints: vars.ENABLE_TEST_ENDPOINTS ?? false,
   grantDefinitionCacheEnabled: vars.GRANT_DEFINITION_CACHE_ENABLED,
 };

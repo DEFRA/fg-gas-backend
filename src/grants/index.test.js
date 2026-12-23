@@ -1,12 +1,13 @@
 import hapi from "@hapi/hapi";
 import { up } from "migrate-mongo";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AGREEMENT_STATUS_UPDATED_EVENT_TYPE } from "../agreements/events/agreement-status-updated.event.js";
 import { clearBuckets, findBucket } from "../common/buckets/registry.js";
 import {
   clearExploreSources,
   listExploreSources,
 } from "../common/explore-sources/registry.js";
+import { config } from "../common/config.js";
 import {
   clearDefinitionStores,
   storedDefinitionVersions,
@@ -217,4 +218,59 @@ describe("grants", () => {
       expect(response.statusCode).toBe(404);
     },
   );
+
+  describe("applicant API stubs", () => {
+    const applicationPath = "/grants/{code}/applications/{clientRef}";
+    const stubRoutes = [
+      { method: "get", path: "/grants/{code}/applications" },
+      {
+        method: "get",
+        path: `${applicationPath}/stages/{externalStage}/answers`,
+      },
+      {
+        method: "post",
+        path: `${applicationPath}/stages/{externalStage}/submission`,
+      },
+      {
+        method: "post",
+        path: `${applicationPath}/stages/{externalStage}/update`,
+      },
+      { method: "post", path: `${applicationPath}/withdrawal` },
+    ];
+    const originalFlag = config.applicantApiStubsEnabled;
+
+    afterEach(() => {
+      config.applicantApiStubsEnabled = originalFlag;
+    });
+
+    it("registers the stub routes when the flag is on", async () => {
+      config.applicantApiStubsEnabled = true;
+      await server.register(grants);
+
+      const routes = server
+        .table()
+        .map(({ method, path }) => ({ method, path }));
+
+      expect(routes).toEqual(expect.arrayContaining(stubRoutes));
+      expect(routes).toHaveLength(15);
+    });
+
+    it.each(stubRoutes)(
+      "returns 404 for $method $path when the flag is off",
+      async ({ method, path }) => {
+        config.applicantApiStubsEnabled = false;
+        await server.register(grants);
+
+        const { statusCode } = await server.inject({
+          method,
+          url: `${path
+            .replace("{code}", "water-management")
+            .replace("{clientRef}", "exg-6tn-r4w")
+            .replace("{externalStage}", "stage-1")}?sbi=800000001`,
+        });
+
+        expect(statusCode).toBe(404);
+      },
+    );
+  });
 });

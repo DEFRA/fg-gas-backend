@@ -362,3 +362,35 @@ describe("config METRICS_ENABLED", () => {
     expect((await loadConfig()).metrics.enabled).toBe(true);
   });
 });
+
+describe("config APPLICANT_API_STUBS_ENABLED", () => {
+  let saved;
+
+  const loadConfig = async () => {
+    vi.resetModules();
+    return (await import("./config.js")).config;
+  };
+
+  beforeEach(() => {
+    saved = process.env.APPLICANT_API_STUBS_ENABLED;
+    delete process.env.APPLICANT_API_STUBS_ENABLED;
+  });
+
+  afterEach(() => {
+    if (saved === undefined) {
+      delete process.env.APPLICANT_API_STUBS_ENABLED;
+    } else {
+      process.env.APPLICANT_API_STUBS_ENABLED = saved;
+    }
+  });
+
+  it("is off when the variable is unset", async () => {
+    expect((await loadConfig()).applicantApiStubsEnabled).toBe(false);
+  });
+
+  it("is on when the variable is true", async () => {
+    process.env.APPLICANT_API_STUBS_ENABLED = "true";
+
+    expect((await loadConfig()).applicantApiStubsEnabled).toBe(true);
+  });
+});
