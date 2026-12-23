@@ -7,16 +7,16 @@ const applicationUrl = `${applicationsUrl}/exg-6tn-r4w`;
 const stageUrl = `${applicationUrl}/stages/stage-1`;
 
 const window = {
-  windowStart: "2026-09-01T00:00:00.000Z",
+  windowStart: "2026-08-31T23:00:00.000Z",
   windowEnd: "2027-02-24T00:00:00.000Z",
 };
 const previousWindow = {
-  previousWindowStart: "2026-09-01T00:00:00.000Z",
-  previousWindowEnd: "2026-12-01T00:00:00.000Z",
+  previousWindowStart: "2025-11-01T00:00:00.000Z",
+  previousWindowEnd: "2026-03-01T00:00:00.000Z",
 };
 const nextWindow = {
-  nextWindowStart: "2027-06-01T00:00:00.000Z",
-  nextWindowEnd: "2027-09-01T00:00:00.000Z",
+  nextWindowStart: "2027-05-31T23:00:00.000Z",
+  nextWindowEnd: "2027-08-31T23:00:00.000Z",
 };
 
 const view1 = { code: "VIEW_APPLICATION", externalStage: "stage-1" };
@@ -29,7 +29,7 @@ const update = {
 const submit = {
   code: "SUBMIT_APPLICATION",
   externalStage: "stage-2",
-  closesAt: "2027-05-15T00:00:00.000Z",
+  closesAt: "2027-05-14T23:00:00.000Z",
 };
 const withdraw = { code: "WITHDRAW_APPLICATION" };
 const agreement = { code: "VIEW_AGREEMENT" };

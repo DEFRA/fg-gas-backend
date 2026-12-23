@@ -8,18 +8,19 @@ import {
 // FGP-1737: fixed applicant API responses, so Grants UI can build before the
 // real logic exists. Delete each part as its real endpoint lands.
 
-// Every end time is the first moment closed.
+// Times are midnight UK time, sent in UTC. Every end time is the first moment
+// closed.
 const window = {
-  windowStart: "2026-09-01T00:00:00.000Z",
+  windowStart: "2026-08-31T23:00:00.000Z",
   windowEnd: "2027-02-24T00:00:00.000Z",
 };
 const previousWindow = {
-  previousWindowStart: "2026-09-01T00:00:00.000Z",
-  previousWindowEnd: "2026-12-01T00:00:00.000Z",
+  previousWindowStart: "2025-11-01T00:00:00.000Z",
+  previousWindowEnd: "2026-03-01T00:00:00.000Z",
 };
 const nextWindow = {
-  nextWindowStart: "2027-06-01T00:00:00.000Z",
-  nextWindowEnd: "2027-09-01T00:00:00.000Z",
+  nextWindowStart: "2027-05-31T23:00:00.000Z",
+  nextWindowEnd: "2027-08-31T23:00:00.000Z",
 };
 
 const view = (externalStage) => ({ code: "VIEW_APPLICATION", externalStage });
@@ -65,7 +66,7 @@ const exampleApplications = [
       {
         code: "SUBMIT_APPLICATION",
         externalStage: "stage-2",
-        closesAt: "2027-05-15T00:00:00.000Z",
+        closesAt: "2027-05-14T23:00:00.000Z",
       },
       withdraw,
     ],
