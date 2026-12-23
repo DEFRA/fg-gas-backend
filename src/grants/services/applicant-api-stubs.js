@@ -27,11 +27,13 @@ const withdraw = { code: "WITHDRAW_APPLICATION" };
 const viewAgreement = { code: "VIEW_AGREEMENT" };
 const manageClaims = { code: "MANAGE_CLAIMS" };
 
-const applications = [
+const stageOneSubmittedAt = "2026-10-02T09:10:00.000Z";
+
+const exampleApplications = [
   // Submitted
   {
     clientRef: "exg-6tn-r4w",
-    submittedAt: "2026-10-02T09:10:00.000Z",
+    submittedAt: stageOneSubmittedAt,
     externalStage: "stage-1",
     externalStatus: "IN_PROGRESS",
     actions: [view("stage-1"), withdraw],
@@ -55,7 +57,7 @@ const applications = [
   // Stage 2 open
   {
     clientRef: "exg-3hz-k7q",
-    submittedAt: "2026-10-02T09:10:00.000Z",
+    submittedAt: stageOneSubmittedAt,
     externalStage: "stage-2",
     externalStatus: "IN_PROGRESS",
     actions: [
@@ -121,12 +123,12 @@ const applications = [
 const available = {
   status: "AVAILABLE",
   statusDetails: window,
-  applications,
+  applications: exampleApplications,
 };
 const unavailable = (statusDetails) => ({
   status: "UNAVAILABLE",
   statusDetails,
-  applications,
+  applications: exampleApplications,
 });
 
 const availabilityBySbi = new Map([
@@ -175,7 +177,7 @@ export const getStubStageAnswers = ({
 
   return {
     externalStage,
-    submittedAt: "2026-10-02T09:10:00.000Z",
+    submittedAt: stageOneSubmittedAt,
     configVersion: "0.99.3",
     answers: {},
   };
