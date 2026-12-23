@@ -85,6 +85,7 @@ describe("grant-admin", () => {
       "put /grant-admin/grants/{code}/applications/{clientRef}/claims/entitlements/{entitlementId}",
       "put /grant-admin/grants/{code}/applications/{clientRef}/requirements/{requirementId}",
       "put /grant-admin/grants/{code}/settings",
+      "put /grant-admin/grants/{code}/windows/{windowId}",
     ]);
   });
 
@@ -126,6 +127,7 @@ describe("grant-admin", () => {
     ["PUT", "/grant-admin/grants/woodland/settings"],
     ["POST", "/grant-admin/grants/woodland/windows"],
     ["GET", "/grant-admin/grants/woodland/windows/a1b2"],
+    ["PUT", "/grant-admin/grants/woodland/windows/a1b2"],
     ["POST", "/grant-admin/grants/woodland/windows/a1b2/remove"],
   ])("protects %s %s from other authenticated clients", async (method, url) => {
     const server = hapi.server();

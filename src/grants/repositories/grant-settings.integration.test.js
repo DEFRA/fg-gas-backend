@@ -47,6 +47,8 @@ beforeAll(async () => {
     await import("../../grant-admin/routes/add-grant-window.route.js");
   const { getGrantWindowRoute } =
     await import("../../grant-admin/routes/get-grant-window.route.js");
+  const { changeGrantWindowRoute } =
+    await import("../../grant-admin/routes/change-grant-window.route.js");
   const { removeGrantWindowRoute } =
     await import("../../grant-admin/routes/remove-grant-window.route.js");
   const { getAllowListRoute } =
@@ -68,6 +70,7 @@ beforeAll(async () => {
     saveGrantSettingsRoute,
     addGrantWindowRoute,
     getGrantWindowRoute,
+    changeGrantWindowRoute,
     removeGrantWindowRoute,
     getAllowListRoute,
     replaceAllowListRoute,
@@ -757,6 +760,200 @@ describe("grant settings Mongo integration", () => {
       const { result } = await request("GET", url);
       expect(result.revision).toBe(3);
       expect(result.windows).toHaveLength(3);
+    });
+  });
+
+  describe("changing windows", () => {
+    const addWindow = (name, opensAt, closesAt, revision) =>
+      request("POST", windowsUrl, { name, opensAt, closesAt, revision });
+    const windowUrl = (id) => `${windowsUrl}/${id}`;
+    const change = (id, body) => request("PUT", windowUrl(id), body);
+    const auditsFor = (action) =>
+      db
+        .collection("outbox")
+        .find({ "event.audit.entities.action": action })
+        .toArray();
+    const windows = async () => (await request("GET", url)).result.windows;
+    const idOf = async (name) =>
+      (await windows()).find((window) => window.name === name).id;
+    const ended = ["2020-01-01T00:00:00Z", "2020-02-01T00:00:00Z"];
+    const open = ["2020-03-01T00:00:00Z", "2099-03-01T00:00:00Z"];
+    const upcoming = ["2099-04-01T00:00:00Z", "2099-05-01T00:00:00Z"];
+    const edit = (name, [opensAt, closesAt], revision) => ({
+      name,
+      opensAt,
+      closesAt,
+      revision,
+    });
+
+    beforeEach(async () => {
+      ({ up } =
+        await import("../../../migrations/20261023120000-add-grant-settings-index.js"));
+      await up(db);
+      await addWindow("Ended", ...ended, 0);
+      await addWindow("Open", ...open, 1);
+      await addWindow("Upcoming", ...upcoming, 2);
+    });
+
+    it.each([["Ended"], ["Open"], ["Upcoming"]])(
+      "changes the %s window, moves the revision on and audits it",
+      async (name) => {
+        const id = await idOf(name);
+        const before = (await windows()).find((window) => window.id === id);
+        const response = await change(id, {
+          ...edit(`${name} changed`, [
+            before.opensAt.replace(".000Z", "Z"),
+            before.closesAt.replace(".000Z", "Z"),
+          ]),
+          revision: 3,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(response.result.revision).toBe(4);
+        expect(response.result.windows).toHaveLength(3);
+        expect(response.result.windows.find((w) => w.id === id).name).toBe(
+          `${name} changed`,
+        );
+        expect((await request("GET", url)).result).toEqual(response.result);
+        const audits = await auditsFor("CHANGE_GRANT_WINDOW");
+        expect(audits).toHaveLength(1);
+        expect(audits[0].event.audit).toMatchObject({
+          status: "success",
+          details: {
+            windowId: id,
+            oldWindow: { name },
+            newWindow: { name: `${name} changed` },
+            oldSettings: { revision: 3 },
+            newSettings: { revision: 4 },
+          },
+        });
+      },
+    );
+
+    it("extends an ended window so it becomes open", async () => {
+      await request("POST", `${windowUrl(await idOf("Open"))}/remove`, {
+        revision: 3,
+      });
+      const id = await idOf("Ended");
+      const response = await change(
+        id,
+        edit("Ended", [ended[0], "2099-03-01T00:00:00Z"], 4),
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.result.windows.find((w) => w.id === id).status).toBe(
+        "open",
+      );
+    });
+
+    it("leaves the window out of its own overlap check but not the others", async () => {
+      const id = await idOf("Upcoming");
+      const own = await change(id, {
+        name: "Upcoming",
+        opensAt: "2099-04-10T00:00:00Z",
+        closesAt: "2099-05-10T00:00:00Z",
+        revision: 3,
+      });
+      expect(own.statusCode).toBe(200);
+      const overlap = await change(id, {
+        name: "Upcoming",
+        opensAt: "2099-02-01T00:00:00Z",
+        closesAt: "2099-03-15T00:00:00Z",
+        revision: 4,
+      });
+      expect(overlap.statusCode).toBe(400);
+      expect(overlap.result.errorCode).toBe("GRANT_WINDOW_VALIDATION_FAILED");
+      expect(overlap.result.details.overlaps).toHaveLength(1);
+      expect((await request("GET", url)).result.revision).toBe(4);
+    });
+
+    it("refuses a window that breaks a rule, saving nothing and auditing the refusal", async () => {
+      const id = await idOf("Open");
+      const refused = await change(id, edit("  ", open, 3));
+      expect(refused.statusCode).toBe(400);
+      expect(refused.result.details).toEqual({ name: ["NAME_REQUIRED"] });
+      expect((await request("GET", url)).result.revision).toBe(3);
+      const audits = await auditsFor("CHANGE_GRANT_WINDOW");
+      expect(audits).toHaveLength(1);
+      expect(audits[0].event.audit).toMatchObject({
+        status: "failure",
+        details: { errorCode: "GRANT_WINDOW_VALIDATION_FAILED" },
+      });
+    });
+
+    it("refuses a stale revision, changing nothing", async () => {
+      const id = await idOf("Open");
+      const stale = await change(id, edit("Late", open, 2));
+      expect(stale.statusCode).toBe(409);
+      expect(stale.result.errorCode).toBe("GRANT_SETTINGS_CHANGED");
+      expect(await idOf("Open")).toBe(id);
+      expect((await request("GET", url)).result.revision).toBe(3);
+    });
+
+    it("answers 409 for a window someone else removed, as the revision moved on", async () => {
+      const id = await idOf("Open");
+      await request("POST", `${windowUrl(id)}/remove`, { revision: 3 });
+      const response = await change(id, edit("Open", open, 3));
+      expect(response.statusCode).toBe(409);
+    });
+
+    it("lets only one of two changes at the same revision through", async () => {
+      const [one, other] = await Promise.all([
+        change(await idOf("Ended"), edit("One", ended, 3)),
+        change(await idOf("Upcoming"), edit("Two", upcoming, 3)),
+      ]);
+      expect([one.statusCode, other.statusCode].sort()).toEqual([200, 409]);
+      expect((await request("GET", url)).result.revision).toBe(4);
+    });
+
+    it("answers 404 for a window that never existed, at the current revision", async () => {
+      const response = await change("ffff", edit("Nope", open, 3));
+      expect(response.statusCode).toBe(404);
+      expect(response.result.errorCode).toBeUndefined();
+    });
+
+    it("checks the revision before any other rule", async () => {
+      const response = await change(await idOf("Open"), edit("", ["", ""], 2));
+      expect(response.statusCode).toBe(409);
+    });
+
+    it("checks access before the revision", async () => {
+      const { findCwUserRoles } =
+        await import("../../grant-admin/repositories/cw-users.repository.js");
+      const id = await idOf("Open");
+      findCwUserRoles.mockResolvedValueOnce({ roles: ["ROLE_OTHER_ADMIN"] });
+      const denied = await change(id, edit("Open", open, 99));
+      expect(denied.statusCode).toBe(403);
+      expect(await idOf("Open")).toBe(id);
+    });
+
+    it.each([
+      ["no revision", { ...edit("A", open), revision: undefined }],
+      ["a text revision", edit("A", open, "3")],
+      ["a fractional revision", edit("A", open, 0.5)],
+      ["an unknown field", { ...edit("A", open, 3), extra: true }],
+      ["a numeric name", { ...edit("A", open, 3), name: 7 }],
+    ])("answers 400 with no errorCode for %s", async (_, body) => {
+      const response = await change(await idOf("Open"), body);
+      expect(response.statusCode).toBe(400);
+      expect(response.result.errorCode).toBeUndefined();
+      expect((await request("GET", url)).result.revision).toBe(3);
+    });
+
+    it("keeps everything when the audit insert fails", async () => {
+      const id = await idOf("Open");
+      const original = Collection.prototype.insertMany;
+      const insert = vi
+        .spyOn(Collection.prototype, "insertMany")
+        .mockImplementation(function (...args) {
+          if (this.collectionName === "outbox")
+            throw new Error("Audit unavailable");
+          return original.apply(this, args);
+        });
+      const response = await change(id, edit("Changed", open, 3));
+      insert.mockRestore();
+      expect(response.statusCode).toBe(500);
+      const { result } = await request("GET", url);
+      expect(result.revision).toBe(3);
+      expect(result.windows.map(({ name }) => name)).toContain("Open");
     });
   });
 });
