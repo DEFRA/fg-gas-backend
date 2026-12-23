@@ -1,9 +1,8 @@
-import Joi from "joi";
 import { addGrantWindow } from "../../grants/services/grant-settings.service.js";
 import { adminReadHeadersSchema } from "../schemas/actor-header.schema.js";
 import { allowListParamsSchema } from "../schemas/allow-list-params.schema.js";
 import { grantSettingsViewSchema } from "../schemas/grant-settings-view.schema.js";
-import { revisionSchema } from "../schemas/revision.schema.js";
+import { grantWindowPayloadSchema } from "../schemas/grant-window-payload.schema.js";
 import { findOperatorRoles } from "../services/operator-roles.js";
 import { callerOf } from "../services/request-caller.js";
 import {
@@ -14,10 +13,6 @@ import {
 const LABEL = "Add grant window";
 const CREATED = 201;
 
-// Only the shape is checked here. What the name and dates must be is a rule of
-// the grants module, which runs after access and the revision.
-const text = Joi.string().strict().allow("");
-
 export const addGrantWindowRoute = {
   method: "POST",
   path: "/grant-admin/grants/{code}/windows",
@@ -27,12 +22,7 @@ export const addGrantWindowRoute = {
     validate: {
       params: allowListParamsSchema,
       headers: adminReadHeadersSchema,
-      payload: Joi.object({
-        name: text,
-        opensAt: text,
-        closesAt: text,
-        revision: revisionSchema,
-      }).unknown(false),
+      payload: grantWindowPayloadSchema,
       failAction: safeFailAction(LABEL),
     },
     response: {

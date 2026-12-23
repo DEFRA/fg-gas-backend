@@ -104,6 +104,15 @@ export class GrantSettings {
     return window;
   }
 
+  // The window is left out of its own overlap check; its id stays the same.
+  changeWindow(windowId, candidate) {
+    const current = this.findWindow(windowId);
+    const others = this.windows.filter((window) => window !== current);
+    const changed = { id: current.id, ...validateNewWindow(candidate, others) };
+    this.windows = [...others, changed].sort(byOpeningTime);
+    return changed;
+  }
+
   addWindow(candidate) {
     const window = {
       id: newWindowId(),
