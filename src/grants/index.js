@@ -3,6 +3,7 @@ import { registerBucket } from "../common/buckets/registry.js";
 import { registerDefinitionStore } from "../common/config-broker/definition-stores.js";
 import { registerExploreSource } from "../common/explore-sources/registry.js";
 import { AGREEMENT_STATUS_UPDATED_EVENT_TYPE } from "../agreements/events/agreement-status-updated.event.js";
+import { config } from "../common/config.js";
 import { logger } from "../common/logger.js";
 import { db, mongoClient } from "../common/mongo-client.js";
 import { registerEventHandler } from "../events/index.js";
@@ -17,6 +18,7 @@ import {
   CASE_STATUS_UPDATED_EVENT_TYPE,
   CONFIG_VERSION_UPDATED_EVENT_TYPE,
 } from "./events/inbound-event-types.js";
+import { applicantApiStubRoutes } from "./routes/applicant-api-stubs.route.js";
 import { applicationStatusRoute } from "./routes/application-status.route.js";
 import {
   checkAllowListRoute,
@@ -88,5 +90,12 @@ export const grants = {
       getAvailableClaimsRoute,
       submitClaimRoute,
     ]);
+
+    if (config.applicantApiStubsEnabled) {
+      logger.warn(
+        "APPLICANT_API_STUBS_ENABLED is true: applicant API stub routes are registered. These must never be enabled in production.",
+      );
+      server.route(applicantApiStubRoutes);
+    }
   },
 };
