@@ -483,6 +483,16 @@ the same transaction as the deletion and the audit outbox write
 someone else has already removed is a 409 `GRANT_SETTINGS_CHANGED`, as the
 earlier removal moved the revision on.
 
+`PUT /grant-admin/grants/{code}/windows/{windowId}` changes a window whatever
+its status. The body is the same as for adding a window,
+`{ name, opensAt, closesAt, revision }`, and it answers 200 with the settings.
+It checks the request shape, then access, then the revision, then that the
+window exists (404, with no `errorCode`), then the same rules as adding, with
+the window left out of its own overlap check. The change, the revision increase
+and the audit outbox write (`CHANGE_GRANT_WINDOW`, which keeps the window as it
+was and as it is now) are in one transaction. A window someone else has removed
+is a 409 `GRANT_SETTINGS_CHANGED`, as the removal moved the revision on.
+
 #### Revoke
 
 Revoke a token in Grant Admin. It stops working on the next request, and stays

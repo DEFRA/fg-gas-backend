@@ -4,7 +4,15 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { BSON, Decimal128, Long, ObjectId } from "mongodb";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { refusalOf } from "../../common/explore/refusal.js";
 import {
   isSizeFailure,
@@ -181,7 +189,14 @@ describe("framesOf", () => {
 });
 
 describe("remoteStore", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("sends one read to the owner, for the operator and the query", async () => {
+    // The time left is the deadline less the clock, so the clock must not tick.
+    vi.useFakeTimers({ toFake: ["Date"] });
+
     const owner = ownerOf(
       answerOf([record({ a: 1 }), status({ status: "done", sent: 1 })]),
     );

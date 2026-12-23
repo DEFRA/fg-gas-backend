@@ -141,4 +141,84 @@ describe("grant settings", () => {
       });
     });
   });
+
+  describe("changing a window", () => {
+    const stored = (id, opensAt, closesAt) => ({
+      id,
+      name: `Window ${id}`,
+      opensAt: new Date(opensAt),
+      closesAt: new Date(closesAt),
+    });
+    const settings = () =>
+      new GrantSettings({
+        grantCode: "woodland",
+        open: true,
+        windows: [
+          stored("aaaa", "2020-01-01T00:00:00Z", "2020-02-01T00:00:00Z"),
+          stored("bbbb", "2099-01-01T00:00:00Z", "2099-02-01T00:00:00Z"),
+        ],
+      });
+    const change = (overrides) => ({
+      name: "Renamed",
+      opensAt: "2020-01-01T00:00:00Z",
+      closesAt: "2020-02-01T00:00:00Z",
+      ...overrides,
+    });
+
+    it("changes the window, keeping its id", () => {
+      const current = settings();
+      const changed = current.changeWindow("aaaa", change());
+      expect(changed.id).toBe("aaaa");
+      expect(current.windows[0]).toMatchObject({ id: "aaaa", name: "Renamed" });
+    });
+
+    it("leaves the window out of its own overlap check", () => {
+      const current = settings();
+      expect(() =>
+        current.changeWindow(
+          "aaaa",
+          change({ closesAt: "2020-03-01T00:00:00Z" }),
+        ),
+      ).not.toThrow();
+    });
+
+    it("refuses an overlap with another window, changing nothing", () => {
+      const current = settings();
+      expect(() =>
+        current.changeWindow(
+          "aaaa",
+          change({ closesAt: "2099-01-15T00:00:00Z" }),
+        ),
+      ).toThrow(
+        expect.objectContaining({
+          output: expect.objectContaining({
+            payload: expect.objectContaining({
+              errorCode: "GRANT_WINDOW_VALIDATION_FAILED",
+            }),
+          }),
+        }),
+      );
+      expect(current.windows[0].name).toBe("Window aaaa");
+    });
+
+    it("keeps the windows in opening order", () => {
+      const current = settings();
+      current.changeWindow(
+        "aaaa",
+        change({
+          opensAt: "2100-01-01T00:00:00Z",
+          closesAt: "2100-02-01T00:00:00Z",
+        }),
+      );
+      expect(current.windows.map(({ id }) => id)).toEqual(["bbbb", "aaaa"]);
+    });
+
+    it("refuses a window that is not there", () => {
+      expect(() => settings().changeWindow("cccc", change())).toThrow(
+        expect.objectContaining({
+          output: expect.objectContaining({ statusCode: 404 }),
+        }),
+      );
+    });
+  });
 });
