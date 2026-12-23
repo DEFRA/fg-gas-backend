@@ -63,7 +63,7 @@
     "hapi-pulse": "4.0.0",
     "hapi-swagger": "^17.3.2",
     "joi": "18.3.1",
-    "jsonata": "2.2.2",
+    "jsonata": "2.3.1",
     "migrate-mongo": "^14.0.7",
     "mongodb": "^7.6.0",
     "pino": "^10.4.0",
