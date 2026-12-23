@@ -182,6 +182,9 @@ describe("framesOf", () => {
 
 describe("remoteStore", () => {
   it("sends one read to the owner, for the operator and the query", async () => {
+    // The time left is the deadline less the clock, so the clock must not tick.
+    vi.useFakeTimers({ toFake: ["Date"] });
+
     const owner = ownerOf(
       answerOf([record({ a: 1 }), status({ status: "done", sent: 1 })]),
     );
@@ -227,6 +230,7 @@ describe("remoteStore", () => {
       "content-type": "application/json",
     });
     expect(signal).toBeInstanceOf(AbortSignal);
+    vi.useRealTimers();
   });
 
   it("reads records as the read asked: raw bytes, or decoded as the driver would", async () => {
