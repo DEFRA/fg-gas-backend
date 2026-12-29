@@ -10,6 +10,7 @@ import {
 } from "../../src/grants/models/config-version.js";
 import { GrantDocument } from "../../src/grants/models/grant-document.js";
 import { Grant } from "../../src/grants/models/grant.js";
+import { testPhase } from "./applications.js";
 import { wreck } from "./wreck.js";
 
 const fixture = (name) =>
@@ -144,7 +145,7 @@ export const insertRequirementsApplication = (db, { code, clientRef }) =>
       submittedAt: "2026-12-01T09:00:00.000Z",
       identifiers: { sbi, frn: "3000000001", crn: "3000000002" },
       metadata: {},
-      phases: [{ code: ApplicationPhase.PreAward, answers }],
+      phases: [testPhase(ApplicationPhase.PreAward, answers)],
     }),
   );
 

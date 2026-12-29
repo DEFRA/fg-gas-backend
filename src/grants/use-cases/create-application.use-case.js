@@ -7,7 +7,7 @@ import {
 } from "../events/application-reporting.event.js";
 import { createApplicationStatusReportingPublication } from "../events/application-status-reporting.event.js";
 import { ApplicationCreatedEvent } from "../events/application-created.event.js";
-import { Application } from "../models/application.js";
+import { Application, ApplicationVersion } from "../models/application.js";
 import { saveEvents } from "../../events/index.js";
 import { save } from "../repositories/application.repository.js";
 import { validateAnswersAgainstSchema } from "../services/schema-validation.service.js";
@@ -81,11 +81,17 @@ export const createApplicationUseCase = async (
     phases: [
       {
         code: phase.code,
-        answers: validateAnswersAgainstSchema(
-          clientRef,
-          phase.questions,
-          answers,
-        ),
+        versions: [
+          ApplicationVersion.first({
+            submittedAt,
+            configVersion: resolvedVersion,
+            answers: validateAnswersAgainstSchema(
+              clientRef,
+              phase.questions,
+              answers,
+            ),
+          }),
+        ],
       },
     ],
   });

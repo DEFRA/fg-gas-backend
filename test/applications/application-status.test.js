@@ -5,10 +5,9 @@ import {
   Application,
   ApplicationPhase,
   ApplicationStage,
-  ApplicationStatus,
 } from "../../src/grants/models/application.js";
 import { GrantDocument } from "../../src/grants/models/grant-document.js";
-import { seedConfigVersion } from "../helpers/applications.js";
+import { seedConfigVersion, testPhase } from "../helpers/applications.js";
 import { createTestGrant } from "../helpers/grants.js";
 import { wreck } from "../helpers/wreck.js";
 
@@ -46,18 +45,7 @@ describe("GET /grants/{code}/applications/{clientRef}/status", () => {
         currentPhase: ApplicationPhase.PreAward,
         currentStage: ApplicationStage.Assessment,
         currentStatus: ApplicationStage.Assessment,
-        phases: [
-          {
-            code: ApplicationPhase.PreAward,
-            questions: {},
-            stages: [
-              {
-                code: ApplicationStage.Assessment,
-                statuses: [{ code: ApplicationStatus.Received }],
-              },
-            ],
-          },
-        ],
+        phases: [testPhase(ApplicationPhase.PreAward, {})],
         identifiers: {
           sbi: "123",
           frn: "456",

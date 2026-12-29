@@ -186,24 +186,28 @@ describe("Application Service Integration Tests", () => {
       });
       expect(dbApplication).toBeTruthy();
       expect(dbApplication.code).toBe(grantCode);
-      expect(dbApplication.phases[0].answers.applicantDetails.fullName).toBe(
-        "Example Caseworker Test Farmer",
-      );
       expect(
-        dbApplication.phases[0].answers.applicantDetails.address.postcode,
+        dbApplication.phases[0].versions[0].answers.applicantDetails.fullName,
+      ).toBe("Example Caseworker Test Farmer");
+      expect(
+        dbApplication.phases[0].versions[0].answers.applicantDetails.address
+          .postcode,
       ).toBe("AB12 3CD");
       expect(
-        dbApplication.phases[0].answers.farmOperation.primaryActivity,
+        dbApplication.phases[0].versions[0].answers.farmOperation
+          .primaryActivity,
       ).toBe("mixed-farming");
       expect(
-        dbApplication.phases[0].answers.farmOperation.certifications,
+        dbApplication.phases[0].versions[0].answers.farmOperation
+          .certifications,
       ).toContain("organic");
       expect(
-        dbApplication.phases[0].answers.financialInfo.previousGrants,
+        dbApplication.phases[0].versions[0].answers.financialInfo
+          .previousGrants,
       ).toHaveLength(2);
       expect(
-        dbApplication.phases[0].answers.financialInfo.previousGrants[0]
-          .grantCode,
+        dbApplication.phases[0].versions[0].answers.financialInfo
+          .previousGrants[0].grantCode,
       ).toBe("ENV-2023-001");
 
       // Verify identifiers were stored correctly
@@ -342,23 +346,31 @@ describe("Application Service Integration Tests", () => {
       const dbApplication = await applications.findOne({
         clientRef: `app-service-array-${testId}`,
       });
-      expect(dbApplication.phases[0].answers.livestockOperations).toHaveLength(
-        3,
-      );
       expect(
-        dbApplication.phases[0].answers.livestockOperations[0].animalType,
+        dbApplication.phases[0].versions[0].answers.livestockOperations,
+      ).toHaveLength(3);
+      expect(
+        dbApplication.phases[0].versions[0].answers.livestockOperations[0]
+          .animalType,
       ).toBe("cattle");
       expect(
-        dbApplication.phases[0].answers.livestockOperations[0].numberOfAnimals,
+        dbApplication.phases[0].versions[0].answers.livestockOperations[0]
+          .numberOfAnimals,
       ).toBe(150);
       expect(
-        dbApplication.phases[0].answers.livestockOperations[1].averageWeight,
+        dbApplication.phases[0].versions[0].answers.livestockOperations[1]
+          .averageWeight,
       ).toBe(75.2);
       expect(
-        dbApplication.phases[0].answers.livestockOperations[2].feedType,
+        dbApplication.phases[0].versions[0].answers.livestockOperations[2]
+          .feedType,
       ).toBe("organic-feed");
-      expect(dbApplication.phases[0].answers.totalAnimals).toBe(500);
-      expect(dbApplication.phases[0].answers.organicCertified).toBe(true);
+      expect(dbApplication.phases[0].versions[0].answers.totalAnimals).toBe(
+        500,
+      );
+      expect(dbApplication.phases[0].versions[0].answers.organicCertified).toBe(
+        true,
+      );
     });
 
     it("should validate application against grant schema and reject invalid data", async () => {

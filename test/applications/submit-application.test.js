@@ -123,9 +123,17 @@ describe("POST /grants/{code}/applications", () => {
         phases: [
           {
             code: "PHASE_1",
-            answers: {
-              question1: "test answer",
-            },
+            versions: [
+              {
+                version: 1,
+                source: "CUSTOMER",
+                submittedAt,
+                configVersion: "1.0.0",
+                answers: {
+                  question1: "test answer",
+                },
+              },
+            ],
           },
         ],
       },
@@ -353,9 +361,17 @@ describe("POST /grants/{code}/applications", () => {
         phases: [
           {
             code: "PHASE_1",
-            answers: {
-              question1: "test answer",
-            },
+            versions: [
+              {
+                version: 1,
+                source: "CUSTOMER",
+                submittedAt,
+                configVersion: "1.0.0",
+                answers: {
+                  question1: "test answer",
+                },
+              },
+            ],
           },
         ],
       },
@@ -614,7 +630,20 @@ describe("POST /grants/{code}/applications", () => {
 
     expect(documents).toEqual([
       {
-        phases: [{ code: "PHASE_1", answers: { question1: "test answer" } }],
+        phases: [
+          {
+            code: "PHASE_1",
+            versions: [
+              {
+                version: 1,
+                source: "CUSTOMER",
+                submittedAt: expect.any(Date),
+                configVersion: "1.0.0",
+                answers: { question1: "test answer" },
+              },
+            ],
+          },
+        ],
         clientRef: "12345",
         originalConfigVersion: "1.0.0",
         currentConfigVersion: "1.0.0",
@@ -845,7 +874,20 @@ describe("POST /grants/{code}/applications", () => {
       submittedAt: new Date("2024-01-01T00:00:00.000Z"),
       identifiers: { sbi: "123456789", frn: "1234567890", crn: "1234567890" },
       metadata: { defraId: "1234567890" },
-      phases: [{ code: "PHASE_1", answers: { question1: "original answer" } }],
+      phases: [
+        {
+          code: "PHASE_1",
+          versions: [
+            {
+              version: 1,
+              source: "CUSTOMER",
+              submittedAt: new Date("2024-01-01T00:00:00.000Z"),
+              configVersion: "1.0.0",
+              answers: { question1: "original answer" },
+            },
+          ],
+        },
+      ],
       agreements: {},
     });
 
@@ -917,9 +959,17 @@ describe("POST /grants/{code}/applications", () => {
         phases: [
           {
             code: "PHASE_1",
-            answers: {
-              question1: "replacement answer",
-            },
+            versions: [
+              {
+                version: 1,
+                source: "CUSTOMER",
+                submittedAt,
+                configVersion: "1.0.0",
+                answers: {
+                  question1: "replacement answer",
+                },
+              },
+            ],
           },
         ],
       },

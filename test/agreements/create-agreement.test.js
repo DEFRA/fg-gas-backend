@@ -36,12 +36,20 @@ const createApplication = () => {
     phases: [
       {
         code: "PRE_AWARD",
-        answers: {
-          whitePigsCount: 5,
-          britishLandracePigsCount: 0,
-          berkshirePigsCount: 0,
-          otherPigsCount: 0,
-        },
+        versions: [
+          {
+            version: 1,
+            source: "CUSTOMER",
+            submittedAt: createdAt,
+            configVersion: "1.0.1",
+            answers: {
+              whitePigsCount: 5,
+              britishLandracePigsCount: 0,
+              berkshirePigsCount: 0,
+              otherPigsCount: 0,
+            },
+          },
+        ],
       },
     ],
     agreements: {},
@@ -132,7 +140,7 @@ describe("PMF Agreement creation", () => {
       "snapshot.paymentSchedule.instalments.0.lineItems.0.actionId": "action:1",
     });
     expect(agreement).toMatchObject({
-      application: createApplication().phases[0].answers,
+      application: createApplication().phases[0].versions[0].answers,
       actions: [
         {
           id: "action:1",
