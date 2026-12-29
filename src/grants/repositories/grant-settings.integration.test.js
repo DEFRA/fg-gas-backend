@@ -344,6 +344,52 @@ describe("grant settings Mongo integration", () => {
     expect(await db.collection("grant_settings").countDocuments()).toBe(0);
   });
 
+  it("lists every window earliest first with the status it has now, whatever order they were stored in", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2027-03-01T12:00:00Z"),
+    });
+    const stored = (id, opensAt, closesAt) => ({
+      id,
+      name: `Window ${id}`,
+      opensAt: new Date(opensAt),
+      closesAt: new Date(closesAt),
+    });
+    await up(db);
+    await db.collection("grant_settings").insertOne({
+      grantCode: "woodland",
+      open: true,
+      revision: 7,
+      windows: [
+        stored("late", "2027-06-01T08:00:00Z", "2027-09-30T23:00:00Z"),
+        stored("now", "2027-02-01T09:00:00Z", "2027-05-01T00:00:00Z"),
+        stored("past", "2026-06-01T08:00:00Z", "2026-09-01T00:00:00Z"),
+      ],
+    });
+    let response;
+    try {
+      response = await request("GET", url);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.result.revision).toBe(7);
+    expect(
+      response.result.windows.map(({ id, status }) => [id, status]),
+    ).toEqual([
+      ["past", "ended"],
+      ["now", "open"],
+      ["late", "upcoming"],
+    ]);
+    expect(response.result.windows[0]).toEqual({
+      id: "past",
+      name: "Window past",
+      opensAt: "2026-06-01T08:00:00.000Z",
+      closesAt: "2026-09-01T00:00:00.000Z",
+      status: "ended",
+    });
+  });
+
   it("rolls back the actual settings write if the audit insert fails", async () => {
     await up(db);
     const original = Collection.prototype.insertMany;
