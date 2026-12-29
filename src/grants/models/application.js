@@ -21,11 +21,94 @@ export const ApplicationStatus = {
   WithdrawRequested: "WITHDRAWAL_REQUESTED",
 };
 
+export const ApplicationSource = Object.freeze({
+  Customer: "CUSTOMER",
+  CustomerReturn: "CUSTOMER_RETURN",
+  RpaAmend: "RPA_AMEND",
+});
+
+export const ApplicationVersionSchema = Joi.object({
+  source: Joi.string()
+    .valid(...Object.values(ApplicationSource))
+    .required(),
+  version: Joi.number().integer().min(1).required(),
+  // A Date from the submit route and from Mongo, an ISO string in tests and fixtures.
+  submittedAt: Joi.date().required(),
+  configVersion: Joi.string().required(),
+  answers: Joi.object().required(),
+  supersededAt: Joi.date(),
+});
+
+export class ApplicationVersion {
+  constructor(props) {
+    const { error } = ApplicationVersionSchema.validate(props, {
+      stripUnknown: true,
+      abortEarly: false,
+    });
+
+    if (error) {
+      throw Boom.badRequest(
+        `Invalid ApplicationVersion: ${error.details.map((d) => d.message).join(", ")}`,
+      );
+    }
+
+    const {
+      source,
+      version,
+      submittedAt,
+      configVersion,
+      answers,
+      supersededAt,
+    } = props;
+
+    this.submittedAt = submittedAt;
+    this.source = source;
+    this.version = version;
+    this.configVersion = configVersion;
+    this.answers = answers;
+    if (supersededAt) {
+      this.supersededAt = supersededAt;
+    }
+  }
+
+  // submittedAt is optional on the submit request, so a missing one falls
+  // back to when GAS received the application.
+  static first({ submittedAt, answers, configVersion }) {
+    return new ApplicationVersion({
+      version: 1,
+      source: ApplicationSource.Customer,
+      submittedAt: submittedAt ?? new Date().toISOString(),
+      answers,
+      configVersion,
+    });
+  }
+
+  supersede(at = new Date().toISOString()) {
+    if (this.supersededAt) {
+      throw Boom.conflict(
+        `Version ${this.version} was already superseded at ${this.supersededAt}`,
+      );
+    }
+
+    this.supersededAt = at;
+  }
+}
+
 export class Application {
   static validationSchema = Joi.object({
     clientRef: Joi.string().required(),
     code: Joi.string().required(),
-    phases: Joi.array().required(),
+    phases: Joi.array()
+      .items(
+        Joi.object({
+          code: Joi.string().required(),
+          versions: Joi.array()
+            .items(Joi.object().instance(ApplicationVersion))
+            .min(1)
+            .required(),
+        }),
+      )
+      .required(),
   });
 
   constructor(props) {
@@ -162,12 +245,10 @@ export class Application {
     };
   }
 
+  // Reads the latest version's answers, never a merge across phases. Woodland's
+  // claim page needs the applicant from pre-award answers: GAS stores no answers
+  // for the claim phase, so the latest version is still pre-award's.
   referenceContext() {
-    const answers = (this.phases ?? []).reduce(
-      (merged, phase) => ({ ...merged, ...(phase.answers ?? {}) }),
-      {},
-    );
-
     return {
       clientRef: this.clientRef,
       code: this.code,
@@ -175,7 +256,7 @@ export class Application {
       stage: this.currentStage,
       status: this.currentStatus,
       identifiers: this.identifiers ?? {},
-      answers,
+      answers: this.getAnswers(),
     };
   }
 
@@ -299,9 +380,14 @@ export class Application {
     }));
   }
 
+  // Phases are kept in the order they were entered and GAS stores only
+  // submitted versions, so the last phase's current version is the latest.
+  latestVersion() {
+    return this.phases?.at(-1)?.versions[0] ?? null;
+  }
+
   getAnswers() {
-    const phase = this.phases?.find((p) => p.code === this.currentPhase);
-    return phase?.answers ?? {};
+    return this.latestVersion()?.answers ?? {};
   }
 
   #getTimestamp() {

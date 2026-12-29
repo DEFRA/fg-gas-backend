@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestApplication } from "../../../test/helpers/applications.js";
+import {
+  createTestApplication,
+  testPhase,
+} from "../../../test/helpers/applications.js";
 import { createTestGrant } from "../../../test/helpers/grants.js";
 import { Agreement, AgreementStatus } from "./agreement.js";
 import {
   Application,
   ApplicationPhase,
+  ApplicationSource,
   ApplicationStage,
   ApplicationStatus,
+  ApplicationVersion,
 } from "./application.js";
 
 describe("Application", () => {
@@ -268,9 +273,17 @@ describe("Application", () => {
       phases: [
         {
           code: ApplicationPhase.PreAward,
-          answers: {
-            answer1: "test",
-          },
+          versions: [
+            {
+              version: 1,
+              source: ApplicationSource.Customer,
+              submittedAt: "2021-01-01T00:00:00.000Z",
+              configVersion: "1.0.0",
+              answers: {
+                answer1: "test",
+              },
+            },
+          ],
         },
       ],
     });
@@ -654,86 +667,74 @@ describe("Application", () => {
     });
   });
 
-  it("returns answers for current phase", () => {
-    const application = createTestApplication();
+  describe("getAnswers", () => {
+    it("returns the latest version's answers", () => {
+      const application = createTestApplication();
 
-    const answers = application.getAnswers();
-
-    expect(answers).toEqual({
-      answer1: "test",
-    });
-  });
-
-  it("returns answers for specific phase when application has multiple phases", () => {
-    const application = createTestApplication({
-      currentPhase: "POST_AWARD",
-      phases: [
-        {
-          code: ApplicationPhase.PreAward,
-          answers: {
-            preAwardAnswer: "pre-award-value",
-          },
-        },
-        {
-          code: "POST_AWARD",
-          answers: {
-            postAwardAnswer: "post-award-value",
-          },
-        },
-      ],
+      expect(application.getAnswers()).toEqual({ answer1: "test" });
     });
 
-    const answers = application.getAnswers();
+    it("returns the last entered phase's answers, without merging earlier phases", () => {
+      const application = createTestApplication({
+        phases: [
+          testPhase(ApplicationPhase.PreAward, { preAward: "pre" }),
+          testPhase("STAGE_TWO", { stageTwo: "two" }),
+        ],
+      });
 
-    expect(answers).toEqual({
-      postAwardAnswer: "post-award-value",
-    });
-  });
-
-  it("returns empty object when phase has no answers", () => {
-    const application = createTestApplication({
-      phases: [
-        {
-          code: ApplicationPhase.PreAward,
-        },
-      ],
+      expect(application.getAnswers()).toEqual({ stageTwo: "two" });
     });
 
-    const answers = application.getAnswers();
+    it("returns the phase's current version, not an earlier one", () => {
+      const current = new ApplicationVersion({
+        version: 2,
+        source: ApplicationSource.CustomerReturn,
+        submittedAt: "2021-01-03T00:00:00.000Z",
+        configVersion: "1.0.0",
+        answers: { cost: 12000 },
+      });
+      const earlier = new ApplicationVersion({
+        version: 1,
+        source: ApplicationSource.Customer,
+        submittedAt: "2021-01-01T00:00:00.000Z",
+        configVersion: "1.0.0",
+        answers: { cost: 10000 },
+        supersededAt: "2021-01-02T00:00:00.000Z",
+      });
+      const application = createTestApplication({
+        phases: [
+          { code: ApplicationPhase.PreAward, versions: [current, earlier] },
+        ],
+      });
 
-    expect(answers).toEqual({});
-  });
-
-  it("returns empty object when current phase does not exist in phases array", () => {
-    const application = createTestApplication({
-      currentPhase: "NON_EXISTENT_PHASE",
-      phases: [
-        {
-          code: ApplicationPhase.PreAward,
-          answers: {
-            answer1: "test",
-          },
-        },
-      ],
+      expect(application.getAnswers()).toEqual({ cost: 12000 });
     });
 
-    const answers = application.getAnswers();
+    it("returns the latest answers when the current phase has none of its own", () => {
+      const application = createTestApplication({ currentPhase: "CLAIM" });
 
-    expect(answers).toEqual({});
+      expect(application.getAnswers()).toEqual({ answer1: "test" });
+    });
+
+    it("returns an empty object when there are no phases", () => {
+      const application = createTestApplication({ phases: [] });
+
+      expect(application.getAnswers()).toEqual({});
+    });
   });
 
   describe("referenceContext", () => {
-    it("includes identity, position, identifiers, and answers from every phase", () => {
+    it("includes identity, position, identifiers and the latest version's answers", () => {
       const application = createTestApplication({
         currentPhase: "CLAIM",
         currentStage: "PREPARE_CLAIM",
         currentStatus: "PREPARING_CLAIM",
         phases: [
-          {
-            code: ApplicationPhase.PreAward,
-            answers: { applicant: { name: "Elmwood" }, woodland: "Old" },
-          },
-          { code: "CLAIM", answers: { woodland: "New" } },
+          testPhase(ApplicationPhase.PreAward, {
+            applicant: { name: "Elmwood" },
+            woodland: "Old",
+          }),
+          testPhase("CLAIM", { woodland: "New" }),
         ],
       });
 
@@ -744,7 +745,22 @@ describe("Application", () => {
         stage: "PREPARE_CLAIM",
         status: "PREPARING_CLAIM",
         identifiers: { sbi: "sbi-1", frn: "frn-1", crn: "crn-1" },
-        answers: { applicant: { name: "Elmwood" }, woodland: "New" },
+        answers: { woodland: "New" },
+      });
+    });
+
+    it("reads pre-award answers in a claim phase that stores none", () => {
+      const application = createTestApplication({
+        currentPhase: "CLAIM",
+        phases: [
+          testPhase(ApplicationPhase.PreAward, {
+            applicant: { name: "Elmwood" },
+          }),
+        ],
+      });
+
+      expect(application.referenceContext().answers).toEqual({
+        applicant: { name: "Elmwood" },
       });
     });
 
