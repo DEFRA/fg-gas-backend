@@ -79,7 +79,7 @@ const ANSWERS = [
   { path: "parcels.parcelId", type: "text" },
 ];
 
-const BUSINESS = "phases.answers.applicant.business.name";
+const BUSINESS = "phases.versions.0.answers.applicant.business.name";
 
 const id = (n) => n.toString(16).padStart(24, "0");
 const at = (minute) =>
@@ -230,7 +230,7 @@ describe("exploreQueryUseCase", () => {
     runPart.mockResolvedValue(exactPart("gas.applications", [row(5, 1)], 1));
 
     const answer = await ask(
-      `db.gas.applications.find({ code: 'grasslands', '${BUSINESS}': /${SENTINEL}/i }, { clientRef: 1, parcels: { $size: '$phases.answers.parcels.parcelId' } }) // ${SENTINEL}`,
+      `db.gas.applications.find({ code: 'grasslands', '${BUSINESS}': /${SENTINEL}/i }, { clientRef: 1, parcels: { $size: '$phases.versions.0.answers.parcels.parcelId' } }) // ${SENTINEL}`,
     );
 
     expect(answer).toMatchObject({
@@ -488,10 +488,10 @@ describe("exploreQueryUseCase", () => {
     runPart.mockResolvedValue(exactPart("gas.applications", []));
 
     const answer = await ask(
-      "db.gas.applications.find({ 'phases.answers.aplicant.name': 'x', 'identifiers.sbi': '1' }, { 'phases.answers': 1, 'agreements.FPTT1.latestStatus': 1 })",
+      "db.gas.applications.find({ 'phases.versions.0.answers.aplicant.name': 'x', 'identifiers.sbi': '1' }, { 'phases.versions.0.answers': 1, 'agreements.FPTT1.latestStatus': 1 })",
     );
 
-    expect(answer.unseen).toEqual(["phases.answers.aplicant.name"]);
+    expect(answer.unseen).toEqual(["phases.versions.0.answers.aplicant.name"]);
   });
 
   describe("events", () => {
@@ -890,7 +890,7 @@ describe("exploreQueryUseCase", () => {
   it("refuses a 31st test, reading nothing", async () => {
     const text = `db.gas.applications.find({ $or: [${Array.from(
       { length: 31 },
-      (_, n) => `{ 'phases.answers.a${n}': { $regex: 'x' } }`,
+      (_, n) => `{ 'phases.versions.0.answers.a${n}': { $regex: 'x' } }`,
     ).join(", ")}] })`;
     const error = await failure(ask(text));
 
@@ -1883,7 +1883,7 @@ describe("exploreQueryUseCase with documents", () => {
 
   describe("mongod's failures", () => {
     const TEXT =
-      "db.gas.applications.find({}, { clientRef: 1, n: { $size: '$phases.answers.parcels' } })";
+      "db.gas.applications.find({}, { clientRef: 1, n: { $size: '$phases.versions.0.answers.parcels' } })";
     const MESSAGE =
       "The argument to $size must be an array, but was of type: string";
     const spanOf = (text) => {

@@ -8,7 +8,8 @@ export const applicationsSource = {
   noun: { one: "application", many: "applications" },
   time: "createdAt",
   star: ["clientRef", "code", "currentStatus", "createdAt"],
-  answersAt: "phases.answers",
+  // Each phase's current version: versions are kept newest first.
+  answersAt: "phases.versions.0.answers",
   boxes: [{ bucket: "gas.applications", service: "GAS", box: "applications" }],
   open: (doc) => ({ kind: "application", code: doc.code, ref: doc.clientRef }),
   openPaths: ["code", "clientRef"],
@@ -45,6 +46,11 @@ export const applicationsSource = {
     { path: "updatedAt", type: "date" },
     { path: "submittedAt", type: "date" },
     { path: "phases.code", type: "text" },
+    { path: "phases.versions.version", type: "number" },
+    { path: "phases.versions.source", type: "text" },
+    { path: "phases.versions.submittedAt", type: "date" },
+    { path: "phases.versions.configVersion", type: "text" },
+    { path: "phases.versions.supersededAt", type: "date" },
     { path: "agreements" },
   ],
 };

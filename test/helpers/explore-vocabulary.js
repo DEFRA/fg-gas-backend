@@ -55,7 +55,7 @@ export const exploreVocabulary = () => ({
     [
       "gas.applications",
       source("gas.applications", "big", {
-        answersAt: "phases.answers",
+        answersAt: "phases.versions.0.answers",
         time: "createdAt",
         star: ["clientRef", "code", "currentStatus", "createdAt"],
         paths: [
@@ -70,10 +70,10 @@ export const exploreVocabulary = () => ({
           }),
           known("currentStatus", "text"),
           known("createdAt", "date", { index: "time", stored: "isoString" }),
-          known("phases.answers.applicant.business.name", "text"),
-          known("phases.answers.parcels.parcelId", "text"),
-          known("phases.answers.parcels.areaHa", "number"),
-          known("phases.answers.agentDeclaration", "boolean"),
+          known("phases.versions.0.answers.applicant.business.name", "text"),
+          known("phases.versions.0.answers.parcels.parcelId", "text"),
+          known("phases.versions.0.answers.parcels.areaHa", "number"),
+          known("phases.versions.0.answers.agentDeclaration", "boolean"),
         ],
       }),
     ],
