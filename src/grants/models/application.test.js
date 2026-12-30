@@ -778,6 +778,72 @@ describe("Application", () => {
     });
   });
 
+  describe("ApplicationVersion", () => {
+    const props = {
+      version: 1,
+      source: ApplicationSource.Customer,
+      submittedAt: "2021-01-01T00:00:00.000Z",
+      configVersion: "1.0.0",
+      answers: { cost: 10000 },
+    };
+
+    it("rejects a version it cannot hold", () => {
+      expect(
+        () => new ApplicationVersion({ ...props, source: "UNKNOWN" }),
+      ).toThrowError(/^Invalid ApplicationVersion: "source" must be one of/);
+    });
+
+    it("starts a phase at v1 from the customer", () => {
+      expect(
+        ApplicationVersion.first({
+          submittedAt: "2021-01-01T00:00:00.000Z",
+          configVersion: "1.0.0",
+          answers: { cost: 10000 },
+        }),
+      ).toEqual(props);
+    });
+
+    it("uses the time it was received when the submission has no submittedAt", () => {
+      const version = ApplicationVersion.first({
+        configVersion: "1.0.0",
+        answers: {},
+      });
+
+      expect(version.submittedAt).toBe(new Date().toISOString());
+    });
+
+    it("records when it was superseded", () => {
+      const version = new ApplicationVersion(props);
+
+      version.supersede("2021-01-02T00:00:00.000Z");
+
+      expect(version.supersededAt).toBe("2021-01-02T00:00:00.000Z");
+    });
+
+    it("is superseded now when no time is given", () => {
+      const version = new ApplicationVersion(props);
+
+      version.supersede();
+
+      expect(version.supersededAt).toBe(new Date().toISOString());
+    });
+
+    it("refuses to be superseded twice", () => {
+      const version = new ApplicationVersion({
+        ...props,
+        supersededAt: "2021-01-02T00:00:00.000Z",
+      });
+
+      expect(() => version.supersede()).toThrowError(
+        expect.objectContaining({
+          message:
+            "Version 1 was already superseded at 2021-01-02T00:00:00.000Z",
+          output: expect.objectContaining({ statusCode: 409 }),
+        }),
+      );
+    });
+  });
+
   describe("validation", () => {
     it("throws Boom.badRequest when required fields are missing", () => {
       expect(() => {

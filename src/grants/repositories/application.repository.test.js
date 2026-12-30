@@ -551,6 +551,38 @@ describe("findByClientRefAndCode", () => {
     );
   });
 
+  it("reads a document with no phases as having none", async () => {
+    db.collection.mockReturnValue({
+      findOne: vi.fn().mockResolvedValueOnce({
+        clientRef: "application-1",
+        code: "grant-1",
+      }),
+    });
+
+    const result = await findByClientRefAndCode({
+      clientRef: "application-1",
+      code: "grant-1",
+    });
+
+    expect(result.phases).toEqual([]);
+  });
+
+  it("refuses a phase that has not been converted to versions", async () => {
+    db.collection.mockReturnValue({
+      findOne: vi.fn().mockResolvedValueOnce({
+        clientRef: "application-1",
+        code: "grant-1",
+        phases: [{ code: ApplicationPhase.PreAward, answers: { cost: 1 } }],
+      }),
+    });
+
+    await expect(
+      findByClientRefAndCode({ clientRef: "application-1", code: "grant-1" }),
+    ).rejects.toThrowError(
+      /"phases\[0\]\.versions" must contain at least 1 items/,
+    );
+  });
+
   it("returns null when application not found", async () => {
     db.collection.mockReturnValue({
       findOne: vi.fn().mockResolvedValueOnce(null),
