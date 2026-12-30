@@ -808,125 +808,129 @@ describe("grant settings Mongo integration", () => {
     });
   });
 
-  describe("saving the status of a grant with windows", () => {
-    const windowBody = (name, opensAt, closesAt, revision) => ({
-      name,
-      opensAt,
-      closesAt,
-      revision,
-    });
+  describe("saving the availability of a grant with windows", () => {
+    const ended = {
+      name: "Ended",
+      opensAt: "2020-01-01T00:00:00Z",
+      closesAt: "2020-02-01T00:00:00Z",
+    };
+    const upcoming = {
+      name: "Upcoming",
+      opensAt: "2099-04-01T00:00:00Z",
+      closesAt: "2099-05-01T00:00:00Z",
+    };
+    const later = {
+      name: "Later",
+      opensAt: "2099-06-01T00:00:00Z",
+      closesAt: "2099-07-01T00:00:00Z",
+    };
+    const loadedAt = 2;
+    const addWindow = (window, revision) =>
+      request("POST", windowsUrl, { ...window, revision });
     const idOf = async (name) =>
       (await request("GET", url)).result.windows.find((w) => w.name === name)
         .id;
+    const denyAccessOnce = async () => {
+      const { findCwUserRoles } =
+        await import("../../grant-admin/repositories/cw-users.repository.js");
+      findCwUserRoles.mockResolvedValueOnce({ roles: ["ROLE_OTHER_ADMIN"] });
+    };
 
     beforeEach(async () => {
       ({ up } =
         await import("../../../migrations/20261023120000-add-grant-settings-index.js"));
       await up(db);
-      await request(
-        "POST",
-        windowsUrl,
-        windowBody("Ended", "2020-01-01T00:00:00Z", "2020-02-01T00:00:00Z", 0),
-      );
-      await request(
-        "POST",
-        windowsUrl,
-        windowBody(
-          "Upcoming",
-          "2099-04-01T00:00:00Z",
-          "2099-05-01T00:00:00Z",
-          1,
-        ),
-      );
+      await addWindow(ended, 0);
+      await addWindow(upcoming, 1);
     });
 
     it.each([true, false])(
       "changes only the status to open=%s, leaving every window exactly as it was",
       async (open) => {
-        await request("PUT", url, { open: !open, revision: 2 });
+        await request("PUT", url, { open: !open, revision: loadedAt });
         const before = (await request("GET", url)).result;
-        const response = await request("PUT", url, { open, revision: 3 });
+        const response = await request("PUT", url, {
+          open,
+          revision: loadedAt + 1,
+        });
         expect(response.statusCode).toBe(200);
         expect(response.result).toEqual({
           ...before,
           open,
-          revision: 4,
+          revision: loadedAt + 2,
         });
         expect((await request("GET", url)).result).toEqual(response.result);
       },
     );
 
     it("audits the old and new status and revision", async () => {
-      await request("PUT", url, { open: true, revision: 2 });
-      await request("PUT", url, { open: false, revision: 3 });
-      const audits = await db
-        .collection("outbox")
-        .find({ "event.audit.entities.action": "SAVE_GRANT_SETTINGS" })
-        .toArray();
-      expect(audits).toHaveLength(2);
-      expect(audits[1].event.audit).toMatchObject({
+      await request("PUT", url, { open: true, revision: loadedAt });
+      await request("PUT", url, { open: false, revision: loadedAt + 1 });
+      const audit = await db.collection("outbox").findOne({
+        "event.audit.entities.action": "SAVE_GRANT_SETTINGS",
+        "event.audit.details.newSettings.revision": loadedAt + 2,
+      });
+      expect(audit.event.audit).toMatchObject({
         status: "success",
         details: {
-          oldSettings: { open: true, revision: 3 },
-          newSettings: { open: false, revision: 4 },
+          oldSettings: { open: true, revision: loadedAt + 1 },
+          newSettings: { open: false, revision: loadedAt + 2 },
         },
       });
-      expect(audits[1].event.audit.details.newSettings.windows).toHaveLength(2);
+      expect(audit.event.audit.details.newSettings.windows).toHaveLength(2);
     });
 
     it("checks access before the revision", async () => {
-      const { findCwUserRoles } =
-        await import("../../grant-admin/repositories/cw-users.repository.js");
-      findCwUserRoles.mockResolvedValueOnce({ roles: ["ROLE_OTHER_ADMIN"] });
+      await denyAccessOnce();
       const response = await request("PUT", url, { open: true, revision: 99 });
       expect(response.statusCode).toBe(403);
-      expect((await request("GET", url)).result.revision).toBe(2);
+      expect((await request("GET", url)).result.revision).toBe(loadedAt);
+    });
+
+    it("checks the request shape before access", async () => {
+      await denyAccessOnce();
+      const response = await request("PUT", url, {
+        open: "yes",
+        revision: loadedAt,
+      });
+      expect(response.statusCode).toBe(400);
+      // The queued denial was never used, so the next call meets it.
+      expect((await request("GET", url)).statusCode).toBe(403);
+      expect(
+        await db
+          .collection("grant_settings")
+          .findOne({ grantCode: "woodland" }),
+      ).toMatchObject({ revision: loadedAt });
     });
 
     it.each([
-      [
-        "added",
-        () =>
-          request(
-            "POST",
-            windowsUrl,
-            windowBody(
-              "Later",
-              "2099-06-01T00:00:00Z",
-              "2099-07-01T00:00:00Z",
-              2,
-            ),
-          ),
-      ],
+      ["added", 201, () => addWindow(later, loadedAt)],
       [
         "changed",
+        200,
         async () =>
-          request(
-            "PUT",
-            `${windowsUrl}/${await idOf("Upcoming")}`,
-            windowBody(
-              "Upcoming changed",
-              "2099-04-01T00:00:00Z",
-              "2099-05-01T00:00:00Z",
-              2,
-            ),
-          ),
+          request("PUT", `${windowsUrl}/${await idOf("Upcoming")}`, {
+            ...upcoming,
+            name: "Upcoming changed",
+            revision: loadedAt,
+          }),
       ],
       [
         "removed",
+        200,
         async () =>
           request("POST", `${windowsUrl}/${await idOf("Upcoming")}/remove`, {
-            revision: 2,
+            revision: loadedAt,
           }),
       ],
     ])(
       "refuses a status saved at the old revision after a window was %s",
-      async (_, otherChange) => {
-        expect((await otherChange()).statusCode).toBeLessThan(300);
+      async (_change, changeStatusCode, changeWindows) => {
+        expect((await changeWindows()).statusCode).toBe(changeStatusCode);
         const before = (await request("GET", url)).result;
         const response = await request("PUT", url, {
           open: true,
-          revision: 2,
+          revision: loadedAt,
         });
         expect(response.statusCode).toBe(409);
         expect(response.result.errorCode).toBe("GRANT_SETTINGS_CHANGED");
