@@ -130,6 +130,7 @@ const writeBatch = async (applications, batch) => {
 };
 
 export const up = async (db) => {
+  const startedAt = performance.now();
   const applications = db.collection("applications");
 
   const { problems, toConvert, skipped } = await checkAll(applications);
@@ -165,6 +166,6 @@ export const up = async (db) => {
   converted += batch.length;
 
   logger.info(
-    `Converted ${converted} of ${toConvert} applications to phase versions; ${skipped} were already converted`,
+    `Converted ${converted} of ${toConvert} applications to phase versions; ${skipped} were already converted; took ${Math.round(performance.now() - startedAt)} ms`,
   );
 };
