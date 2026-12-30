@@ -809,7 +809,6 @@ describe("grant settings Mongo integration", () => {
   });
 
   describe("saving the status of a grant with windows", () => {
-    const windowsUrl = "/grant-admin/grants/woodland/windows";
     const windowBody = (name, opensAt, closesAt, revision) => ({
       name,
       opensAt,
@@ -856,6 +855,33 @@ describe("grant settings Mongo integration", () => {
         expect((await request("GET", url)).result).toEqual(response.result);
       },
     );
+
+    it("audits the old and new status and revision", async () => {
+      await request("PUT", url, { open: true, revision: 2 });
+      await request("PUT", url, { open: false, revision: 3 });
+      const audits = await db
+        .collection("outbox")
+        .find({ "event.audit.entities.action": "SAVE_GRANT_SETTINGS" })
+        .toArray();
+      expect(audits).toHaveLength(2);
+      expect(audits[1].event.audit).toMatchObject({
+        status: "success",
+        details: {
+          oldSettings: { open: true, revision: 3 },
+          newSettings: { open: false, revision: 4 },
+        },
+      });
+      expect(audits[1].event.audit.details.newSettings.windows).toHaveLength(2);
+    });
+
+    it("checks access before the revision", async () => {
+      const { findCwUserRoles } =
+        await import("../../grant-admin/repositories/cw-users.repository.js");
+      findCwUserRoles.mockResolvedValueOnce({ roles: ["ROLE_OTHER_ADMIN"] });
+      const response = await request("PUT", url, { open: true, revision: 99 });
+      expect(response.statusCode).toBe(403);
+      expect((await request("GET", url)).result.revision).toBe(2);
+    });
 
     it.each([
       [
