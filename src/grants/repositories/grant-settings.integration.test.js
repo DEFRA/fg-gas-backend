@@ -808,6 +808,107 @@ describe("grant settings Mongo integration", () => {
     });
   });
 
+  describe("saving the status of a grant with windows", () => {
+    const windowsUrl = "/grant-admin/grants/woodland/windows";
+    const windowBody = (name, opensAt, closesAt, revision) => ({
+      name,
+      opensAt,
+      closesAt,
+      revision,
+    });
+    const idOf = async (name) =>
+      (await request("GET", url)).result.windows.find((w) => w.name === name)
+        .id;
+
+    beforeEach(async () => {
+      ({ up } =
+        await import("../../../migrations/20261023120000-add-grant-settings-index.js"));
+      await up(db);
+      await request(
+        "POST",
+        windowsUrl,
+        windowBody("Ended", "2020-01-01T00:00:00Z", "2020-02-01T00:00:00Z", 0),
+      );
+      await request(
+        "POST",
+        windowsUrl,
+        windowBody(
+          "Upcoming",
+          "2099-04-01T00:00:00Z",
+          "2099-05-01T00:00:00Z",
+          1,
+        ),
+      );
+    });
+
+    it.each([true, false])(
+      "changes only the status to open=%s, leaving every window exactly as it was",
+      async (open) => {
+        await request("PUT", url, { open: !open, revision: 2 });
+        const before = (await request("GET", url)).result;
+        const response = await request("PUT", url, { open, revision: 3 });
+        expect(response.statusCode).toBe(200);
+        expect(response.result).toEqual({
+          ...before,
+          open,
+          revision: 4,
+        });
+        expect((await request("GET", url)).result).toEqual(response.result);
+      },
+    );
+
+    it.each([
+      [
+        "added",
+        () =>
+          request(
+            "POST",
+            windowsUrl,
+            windowBody(
+              "Later",
+              "2099-06-01T00:00:00Z",
+              "2099-07-01T00:00:00Z",
+              2,
+            ),
+          ),
+      ],
+      [
+        "changed",
+        async () =>
+          request(
+            "PUT",
+            `${windowsUrl}/${await idOf("Upcoming")}`,
+            windowBody(
+              "Upcoming changed",
+              "2099-04-01T00:00:00Z",
+              "2099-05-01T00:00:00Z",
+              2,
+            ),
+          ),
+      ],
+      [
+        "removed",
+        async () =>
+          request("POST", `${windowsUrl}/${await idOf("Upcoming")}/remove`, {
+            revision: 2,
+          }),
+      ],
+    ])(
+      "refuses a status saved at the old revision after a window was %s",
+      async (_, otherChange) => {
+        expect((await otherChange()).statusCode).toBeLessThan(300);
+        const before = (await request("GET", url)).result;
+        const response = await request("PUT", url, {
+          open: true,
+          revision: 2,
+        });
+        expect(response.statusCode).toBe(409);
+        expect(response.result.errorCode).toBe("GRANT_SETTINGS_CHANGED");
+        expect((await request("GET", url)).result).toEqual(before);
+      },
+    );
+  });
+
   describe("changing windows", () => {
     const addWindow = (name, opensAt, closesAt, revision) =>
       request("POST", windowsUrl, { name, opensAt, closesAt, revision });
