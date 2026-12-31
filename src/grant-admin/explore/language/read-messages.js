@@ -16,7 +16,7 @@ export const READ_MESSAGES = {
   [MALFORMED]: (path) =>
     `“${path}” isn’t a path: names of letters, digits, _ and - joined by dots, as 'identifiers.sbi', any but the first may start with $`,
   ref: (what) =>
-    `${what} takes a path as '$path', e.g. '$phases.answers.parcels.parcelId'`,
+    `${what} takes a path as '$path', e.g. '$phases.versions.0.answers.parcels.parcelId'`,
   filter: "A filter is an object: { path: value }",
   emptyFilter: "A filter in a list names a path: { currentStatus: 'RECEIVED' }",
   logic: (key) => `${key} takes a list of filters: [{ … }, { … }]`,
@@ -53,12 +53,12 @@ export const READ_MESSAGES = {
     `Path collision at ${longer}: list ${shorter} or ${longer}`,
   dollarKey: (key, parent) =>
     `mongod can’t project a path holding ${key}: project its parent, '${parent}'`,
-  show: "Show a path with 1, or work one out with $size, $sum, $min or $max: { parcels: { $size: '$phases.answers.parcels' } }",
+  show: "Show a path with 1, or work one out with $size, $sum, $min or $max: { parcels: { $size: '$phases.versions.0.answers.parcels' } }",
   columns: `Show at most ${MAX_COLUMNS} columns`,
   name: `A name is at most ${MAX_NAME} characters`,
   dollarName: (key) => `A name can’t start with $: “${key}”`,
   emptyName:
-    "A name goes here: { parcels: { $size: '$phases.answers.parcels' } }",
+    "A name goes here: { parcels: { $size: '$phases.versions.0.answers.parcels' } }",
   sortOne: "Sort by one path: { createdAt: -1 }",
   sortWay: "Sort with 1 (lowest first) or -1 (highest first)",
   sortGroups: "Sort groups by _id or a name worked out in $group",

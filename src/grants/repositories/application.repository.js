@@ -9,7 +9,11 @@ import {
   ApplicationDocument,
   seriesRefs,
 } from "../models/application-document.js";
-import { Application } from "../models/application.js";
+import {
+  Application,
+  ApplicationSource,
+  ApplicationVersion,
+} from "../models/application.js";
 
 const orNull = (value) => value ?? null;
 
@@ -79,6 +83,22 @@ const toAgreements = (agreements) =>
     return acc;
   }, {});
 
+const toVersion = (version) =>
+  new ApplicationVersion({
+    version: version.version,
+    source: version.source ?? ApplicationSource.Customer,
+    submittedAt: version.submittedAt,
+    configVersion: version.configVersion,
+    answers: version.answers,
+    supersededAt: version.supersededAt,
+  });
+
+const toPhases = (phases) =>
+  (phases ?? []).map((phase) => ({
+    code: phase.code,
+    versions: (phase.versions ?? []).map(toVersion),
+  }));
+
 const toApplication = (doc) =>
   new Application({
     currentPhase: doc.currentPhase,
@@ -92,7 +112,7 @@ const toApplication = (doc) =>
     submittedAt: doc.submittedAt,
     identifiers: doc.identifiers ?? {},
     metadata: doc.metadata ?? {},
-    phases: doc.phases,
+    phases: toPhases(doc.phases),
     agreements: toAgreements(doc.agreements),
   });
 

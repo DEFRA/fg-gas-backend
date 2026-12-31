@@ -89,7 +89,7 @@ describe("Grant Service Integration Tests", () => {
         clientRef: `grant-service-${testId}`,
       });
       expect(dbApplication.code).toBe(grantCode);
-      expect(dbApplication.phases[0].answers.farmName).toBe(
+      expect(dbApplication.phases[0].versions[0].answers.farmName).toBe(
         "Test Integration Farm",
       );
       expect(dbApplication.identifiers.sbi).toBe("123456789");
@@ -308,11 +308,17 @@ describe("Grant Service Integration Tests", () => {
       const dbApplication = await applications.findOne({
         clientRef: `grant-service-business-${testId}`,
       });
-      expect(dbApplication.phases[0].answers.farmType).toBe("mixed");
-      expect(dbApplication.phases[0].answers.totalLandSize).toBe(250.75);
-      expect(dbApplication.phases[0].answers.livestockNumbers.cattle).toBe(50);
+      expect(dbApplication.phases[0].versions[0].answers.farmType).toBe(
+        "mixed",
+      );
+      expect(dbApplication.phases[0].versions[0].answers.totalLandSize).toBe(
+        250.75,
+      );
       expect(
-        dbApplication.phases[0].answers.environmentalCertification,
+        dbApplication.phases[0].versions[0].answers.livestockNumbers.cattle,
+      ).toBe(50);
+      expect(
+        dbApplication.phases[0].versions[0].answers.environmentalCertification,
       ).toContain("organic");
 
       // Test invalid application (violates business rules)

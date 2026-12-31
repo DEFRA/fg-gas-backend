@@ -5,12 +5,22 @@ import {
   ApplicationPhase,
   ApplicationStage,
   ApplicationStatus,
+  ApplicationVersion,
 } from "../../src/grants/models/application.js";
 import {
   ConfigVersion,
   FetchStatus,
 } from "../../src/grants/models/config-version.js";
 import { wreck } from "./wreck.js";
+
+export const testPhase = (
+  code,
+  answers,
+  { submittedAt = "2021-01-01T00:00:00.000Z", configVersion = "1.0.0" } = {},
+) => ({
+  code,
+  versions: [ApplicationVersion.first({ submittedAt, configVersion, answers })],
+});
 
 export const createTestApplication = (overrides = {}) => {
   return Application.new({
@@ -29,14 +39,7 @@ export const createTestApplication = (overrides = {}) => {
     metadata: {
       defraId: "defraId-1",
     },
-    phases: [
-      {
-        code: "PRE_AWARD",
-        answers: {
-          answer1: "test",
-        },
-      },
-    ],
+    phases: [testPhase("PRE_AWARD", { answer1: "test" })],
     ...overrides,
   });
 };

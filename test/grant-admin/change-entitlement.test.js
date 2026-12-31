@@ -8,7 +8,7 @@ import {
   ApplicationStatus,
 } from "../../src/grants/models/application.js";
 import { GrantDocument } from "../../src/grants/models/grant-document.js";
-import { seedConfigVersion } from "../helpers/applications.js";
+import { seedConfigVersion, testPhase } from "../helpers/applications.js";
 import { createTestGrant } from "../helpers/grants.js";
 import { wreck } from "../helpers/wreck.js";
 
@@ -104,13 +104,9 @@ const seed = async () => {
       currentStage: position.stage,
       currentStatus: position.status,
       phases: [
-        {
-          code: position.phase,
-          questions: {},
-          answers: {
-            applicant: { business: { name: "Example Woodland Holdings" } },
-          },
-        },
+        testPhase(position.phase, {
+          applicant: { business: { name: "Example Woodland Holdings" } },
+        }),
       ],
       identifiers: { sbi: "123", frn: "456", crn: "789", defraId: "abc" },
     }),

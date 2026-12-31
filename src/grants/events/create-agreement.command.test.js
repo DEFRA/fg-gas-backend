@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { testPhase } from "../../../test/helpers/applications.js";
 
 import {
   Application,
@@ -21,12 +22,7 @@ describe("CreateAgreementCommand", () => {
       submittedAt: new Date().toISOString(),
       identifiers: { name: "Test App" },
       metadata: { defraId: "DEFRA123456" },
-      phases: [
-        {
-          code: ApplicationPhase.PreAward,
-          answers: { question1: "answer1" },
-        },
-      ],
+      phases: [testPhase(ApplicationPhase.PreAward, { question1: "answer1" })],
     });
 
     const event = new CreateAgreementCommand(application);
@@ -68,12 +64,7 @@ describe("CreateAgreementCommand", () => {
       submittedAt: new Date().toISOString(),
       identifiers: { name: "Test App" },
       metadata: { defraId: "DEFRA123456" },
-      phases: [
-        {
-          code: ApplicationPhase.PreAward,
-          answers: { question1: "answer1" },
-        },
-      ],
+      phases: [testPhase(ApplicationPhase.PreAward, { question1: "answer1" })],
     });
 
     const event = new CreateAgreementCommand(application);

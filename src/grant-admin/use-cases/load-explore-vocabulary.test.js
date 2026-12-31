@@ -92,25 +92,27 @@ describe("loadExploreVocabulary", () => {
     const vocabulary = await loadExploreVocabulary();
     const applications = vocabulary.sources.get("gas.applications");
 
-    expect(applications.paths.get("phases.answers.referenceNumber")).toEqual({
-      path: "phases.answers.referenceNumber",
+    expect(
+      applications.paths.get("phases.versions.0.answers.referenceNumber"),
+    ).toEqual({
+      path: "phases.versions.0.answers.referenceNumber",
       type: "text",
       index: null,
       closed: false,
       within: null,
     });
-    expect(applications.paths.get("phases.answers.parcels.area").type).toBe(
-      "number",
-    );
-    expect(applications.paths.get("phases.answers.parcels.agreed").type).toBe(
-      "boolean",
-    );
-    expect(applications.paths.get("phases.answers.parcels.planted").type).toBe(
-      "date",
-    );
-    expect(applications.paths.get("phases.answers.bank.sortCode").type).toBe(
-      "text",
-    );
+    expect(
+      applications.paths.get("phases.versions.0.answers.parcels.area").type,
+    ).toBe("number");
+    expect(
+      applications.paths.get("phases.versions.0.answers.parcels.agreed").type,
+    ).toBe("boolean");
+    expect(
+      applications.paths.get("phases.versions.0.answers.parcels.planted").type,
+    ).toBe("date");
+    expect(
+      applications.paths.get("phases.versions.0.answers.bank.sortCode").type,
+    ).toBe("text");
   });
 
   it("lists Caseworking's sources as GAS defines them, asking Caseworking nothing", async () => {
@@ -159,13 +161,13 @@ describe("loadExploreVocabulary", () => {
     );
     expect(
       [...failed.sources.get("gas.applications").paths.keys()].some((path) =>
-        path.startsWith("phases.answers."),
+        path.startsWith("phases.versions.0.answers."),
       ),
     ).toBe(false);
     expect(
       (await loadExploreVocabulary()).sources
         .get("gas.applications")
-        .paths.has("phases.answers.referenceNumber"),
+        .paths.has("phases.versions.0.answers.referenceNumber"),
     ).toBe(true);
   });
 
@@ -195,7 +197,7 @@ describe("loadExploreVocabulary", () => {
       expect(
         vocabulary.sources
           .get("gas.applications")
-          .paths.has("phases.answers.referenceNumber"),
+          .paths.has("phases.versions.0.answers.referenceNumber"),
       ).toBe(false);
     });
   });

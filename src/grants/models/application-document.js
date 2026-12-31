@@ -15,6 +15,21 @@ export const applicationRefs = ({ clientRef, identifiers, agreements }) => {
 export const seriesRefs = (clientRefs) =>
   toRefs(clientRefs.map((clientRef) => ["ref", clientRef]));
 
+const toVersionDocument = (version) => ({
+  version: version.version,
+  source: version.source,
+  submittedAt: version.submittedAt,
+  configVersion: version.configVersion,
+  answers: version.answers,
+  ...(version.supersededAt && { supersededAt: version.supersededAt }),
+});
+
+const toPhaseDocuments = (phases) =>
+  (phases ?? []).map((phase) => ({
+    code: phase.code,
+    versions: phase.versions.map(toVersionDocument),
+  }));
+
 export class ApplicationDocument {
   constructor(application) {
     this.currentPhase = application.currentPhase;
@@ -29,7 +44,7 @@ export class ApplicationDocument {
     this.submittedAt = application.submittedAt;
     this.identifiers = application.identifiers;
     this.metadata = application.metadata;
-    this.phases = application.phases;
+    this.phases = toPhaseDocuments(application.phases);
     this.agreements = application.agreements;
     this.refs = applicationRefs(application);
   }

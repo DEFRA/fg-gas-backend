@@ -12,8 +12,10 @@ import { ApplicationDocument } from "../models/application-document.js";
 import {
   Application,
   ApplicationPhase,
+  ApplicationSource,
   ApplicationStage,
   ApplicationStatus,
+  ApplicationVersion,
 } from "../models/application.js";
 import {
   findApplicationIdentifiers,
@@ -496,6 +498,89 @@ describe("findByClientRefAndCode", () => {
     expect(result.identifiers).toEqual({});
     expect(result.metadata).toEqual({});
     expect(result.agreements).toEqual({});
+  });
+
+  it("reads each phase's versions, keeping a stored source and reading a missing one as CUSTOMER", async () => {
+    const stored = (overrides) => ({
+      version: 1,
+      submittedAt: "2021-01-01T00:00:00.000Z",
+      configVersion: "1.0.0",
+      answers: { cost: 10000 },
+      ...overrides,
+    });
+
+    db.collection.mockReturnValue({
+      findOne: vi.fn().mockResolvedValueOnce({
+        currentPhase: ApplicationPhase.PreAward,
+        currentStage: ApplicationStage.Assessment,
+        currentStatus: ApplicationStatus.Received,
+        clientRef: "application-1",
+        code: "grant-1",
+        createdAt: "2021-01-02T00:00:00.000Z",
+        updatedAt: "2021-01-02T00:00:00.000Z",
+        phases: [
+          {
+            code: ApplicationPhase.PreAward,
+            versions: [
+              stored({
+                version: 2,
+                source: ApplicationSource.CustomerReturn,
+                answers: { cost: 12000 },
+              }),
+              stored({ supersededAt: "2021-01-03T00:00:00.000Z" }),
+            ],
+          },
+        ],
+      }),
+    });
+
+    const result = await findByClientRefAndCode({
+      clientRef: "application-1",
+      code: "grant-1",
+    });
+
+    const [current, earlier] = result.phases[0].versions;
+    expect(current).toBeInstanceOf(ApplicationVersion);
+    expect(current.source).toBe(ApplicationSource.CustomerReturn);
+    expect(earlier).toBeInstanceOf(ApplicationVersion);
+    expect(earlier).toEqual(
+      stored({
+        source: ApplicationSource.Customer,
+        supersededAt: "2021-01-03T00:00:00.000Z",
+      }),
+    );
+  });
+
+  it("reads a document with no phases as having none", async () => {
+    db.collection.mockReturnValue({
+      findOne: vi.fn().mockResolvedValueOnce({
+        clientRef: "application-1",
+        code: "grant-1",
+      }),
+    });
+
+    const result = await findByClientRefAndCode({
+      clientRef: "application-1",
+      code: "grant-1",
+    });
+
+    expect(result.phases).toEqual([]);
+  });
+
+  it("refuses a phase that has not been converted to versions", async () => {
+    db.collection.mockReturnValue({
+      findOne: vi.fn().mockResolvedValueOnce({
+        clientRef: "application-1",
+        code: "grant-1",
+        phases: [{ code: ApplicationPhase.PreAward, answers: { cost: 1 } }],
+      }),
+    });
+
+    await expect(
+      findByClientRefAndCode({ clientRef: "application-1", code: "grant-1" }),
+    ).rejects.toThrowError(
+      /"phases\[0\]\.versions" must contain at least 1 items/,
+    );
   });
 
   it("returns null when application not found", async () => {

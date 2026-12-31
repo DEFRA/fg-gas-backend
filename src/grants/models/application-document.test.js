@@ -65,4 +65,58 @@ describe("ApplicationDocument", () => {
 
     expect(document).not.toHaveProperty("replaced");
   });
+
+  it("copies each phase's versions field by field", () => {
+    const document = new ApplicationDocument({
+      clientRef: "abc-123",
+      code: "example-grant",
+      phases: [
+        {
+          code: "PRE_AWARD",
+          extra: "dropped",
+          versions: [
+            {
+              version: 2,
+              source: "CUSTOMER_RETURN",
+              submittedAt: "2026-01-02T00:00:00.000Z",
+              configVersion: "1.0.0",
+              answers: { cost: 12000 },
+              extra: "dropped",
+            },
+            {
+              version: 1,
+              source: "CUSTOMER",
+              submittedAt: "2026-01-01T00:00:00.000Z",
+              configVersion: "1.0.0",
+              answers: { cost: 10000 },
+              supersededAt: "2026-01-02T00:00:00.000Z",
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(document.phases).toStrictEqual([
+      {
+        code: "PRE_AWARD",
+        versions: [
+          {
+            version: 2,
+            source: "CUSTOMER_RETURN",
+            submittedAt: "2026-01-02T00:00:00.000Z",
+            configVersion: "1.0.0",
+            answers: { cost: 12000 },
+          },
+          {
+            version: 1,
+            source: "CUSTOMER",
+            submittedAt: "2026-01-01T00:00:00.000Z",
+            configVersion: "1.0.0",
+            answers: { cost: 10000 },
+            supersededAt: "2026-01-02T00:00:00.000Z",
+          },
+        ],
+      },
+    ]);
+  });
 });

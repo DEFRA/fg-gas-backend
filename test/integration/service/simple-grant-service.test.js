@@ -112,8 +112,12 @@ describe("Simple Grant Service Integration Tests", () => {
     expect(dbApplication.currentPhase).toBe("PHASE_1");
     expect(dbApplication.currentStage).toBe("STAGE_1");
     expect(dbApplication.currentStatus).toBe("NEW");
-    expect(dbApplication.phases[0].answers.farmName).toBe("Test Service Farm");
-    expect(dbApplication.phases[0].answers.animalTypes).toContain("cattle");
+    expect(dbApplication.phases[0].versions[0].answers.farmName).toBe(
+      "Test Service Farm",
+    );
+    expect(dbApplication.phases[0].versions[0].answers.animalTypes).toContain(
+      "cattle",
+    );
     expect(dbApplication.identifiers.sbi).toBe("123456789");
   });
 

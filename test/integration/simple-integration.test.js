@@ -96,8 +96,10 @@ describe("Simple Integration Tests", () => {
     });
     expect(dbApplication).toBeTruthy();
     expect(dbApplication.code).toBe(grantCode);
-    expect(dbApplication.phases[0].answers.farmName).toBe("Simple Test Farm");
-    expect(dbApplication.phases[0].answers.farmSize).toBe(50.5);
+    expect(dbApplication.phases[0].versions[0].answers.farmName).toBe(
+      "Simple Test Farm",
+    );
+    expect(dbApplication.phases[0].versions[0].answers.farmSize).toBe(50.5);
     expect(dbApplication.identifiers.sbi).toBe("123456789");
   });
 });
